@@ -500,6 +500,12 @@ html, body {
   color: #e2e8f0;
 }
 
+.reward-btn {
+  margin-top: 8px;
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+  color: #fff;
+}
+
 .controls-note {
   margin-top: 10px;
   font-size: 11px;

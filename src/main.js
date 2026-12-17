@@ -1,4 +1,5 @@
 import * as THREE from './lib/three.module.min.js';
+import { ads } from './ads.js';
 import { ARENA_HALF, TEAM_COLORS, createArena } from './arena.js';
 import { sound } from './audio.js';
 import { WEAPONS } from './weapons.js';
@@ -49,7 +50,8 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x38bdf8);
 scene.fog = new THREE.Fog(0x7dd3fc, 80, 210);
 
-const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 240);
+const BASE_FOV = 45;
+const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 240);
 
 // Bright Sunny Harbor Lighting
 const hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x64748b, 1.05);
@@ -143,6 +145,7 @@ let lastTime = 0;
 let territorySyncTimer = 0;
 let hurtSoundCooldown = 0;
 let streakCount = 0;
+let startWithSpecialBonus = false;
 
 // Controls & 3rd-Person Camera Juice State
 let camYaw = 0; // 0 = facing +X toward center
@@ -316,8 +319,12 @@ function startMatch() {
 
   const weaponList = ['blaster', 'spreader', 'jet'];
 
-  // 4 Blue (Player + 3 Bots)
+  // 4 Pink (Player + 3 Bots)
   humanPlayer = spawnCharacter(1, true, selectedWeapon, 0);
+  if (startWithSpecialBonus) {
+    humanPlayer.special = 100;
+    startWithSpecialBonus = false;
+  }
   players.push(humanPlayer);
   for (let i = 1; i < 4; i++) {
     players.push(spawnCharacter(1, false, weaponList[i % 3], i));
@@ -352,6 +359,7 @@ function startMatch() {
   killFeedEl.innerHTML = '';
   waveBanner.classList.add('hidden');
   respawnBanner.classList.add('hidden');
+  ads.hideMenuBanner();
   updateHUD();
 }
 
@@ -985,7 +993,7 @@ function update(dt) {
   camShake = Math.max(0, camShake - dt * 1.4);
   camFovOffset = Math.max(0, camFovOffset - dt * 16);
 
-  const effectiveFov = 52 + camFovOffset;
+  const effectiveFov = BASE_FOV + camFovOffset;
   if (Math.abs(camera.fov - effectiveFov) > 0.05) {
     camera.fov = effectiveFov;
     camera.updateProjectionMatrix();
@@ -1150,6 +1158,7 @@ function endMatch() {
   overlayEl.classList.remove('hidden');
   menuCard.classList.add('hidden');
   endCard.classList.remove('hidden');
+  ads.showInterstitialAfterMatch();
 }
 
 // Twin-Stick Touch Binding
@@ -1340,6 +1349,24 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 
 // Menu & Match Buttons
+const btnRewardAd = document.getElementById('btn-reward-ad');
+ads.init().then(() => {
+  if (ads.isNative()) {
+    btnRewardAd.classList.remove('hidden');
+    ads.showMenuBanner();
+  }
+});
+
+btnRewardAd.addEventListener('click', async () => {
+  sound.unlock();
+  const rewarded = await ads.showRewardedAd();
+  if (rewarded) {
+    startWithSpecialBonus = true;
+    btnRewardAd.textContent = '✅ 100% Special Ready Next Match!';
+    btnRewardAd.disabled = true;
+  }
+});
+
 document.getElementById('btn-play').addEventListener('click', () => {
   sound.unlock();
   startMatch();
@@ -1352,6 +1379,7 @@ document.getElementById('btn-to-menu').addEventListener('click', () => {
   mode = 'menu';
   endCard.classList.add('hidden');
   menuCard.classList.remove('hidden');
+  ads.showMenuBanner();
 });
 document.getElementById('btn-sound').addEventListener('click', (e) => {
   const on = sound.toggle();

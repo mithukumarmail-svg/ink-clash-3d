@@ -24,9 +24,11 @@ const crosshairEl = document.getElementById('crosshair');
 const hitmarkerEl = document.getElementById('hitmarker');
 const crosshairInkFill = document.getElementById('crosshair-ink-fill');
 const killFeedEl = document.getElementById('kill-feed');
+const dmgPopupsEl = document.getElementById('dmg-popups');
 const minimapCanvas = document.getElementById('minimap');
 const minimapCtx = minimapCanvas.getContext('2d');
 const damageFlashEl = document.getElementById('damage-flash');
+const lowHpSplatsEl = document.getElementById('low-hp-splats');
 const touchUiEl = document.getElementById('touch-ui');
 
 const overlayEl = document.getElementById('overlay');
@@ -146,6 +148,8 @@ let territorySyncTimer = 0;
 let hurtSoundCooldown = 0;
 let streakCount = 0;
 let startWithSpecialBonus = false;
+let envTime = 0;
+let floatingPopups = [];
 
 // Controls & 3rd-Person Camera Juice State
 let camYaw = 0; // 0 = facing +X toward center
@@ -176,42 +180,110 @@ document.querySelectorAll('.weapon-card').forEach((card) => {
   });
 });
 
-function createCharacterMesh(team, isHuman) {
+function createCharacterMesh(team, isHuman, isBoss = false) {
   const group = new THREE.Group();
   const color = TEAM_COLORS[team].hex;
-  const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.45 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.6 });
-  const visorMat = new THREE.MeshStandardMaterial({
+  const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.06 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.55 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
+  const glassMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    emissive: team === 1 ? 0x38bdf8 : 0xfb923c,
-    emissiveIntensity: 0.4,
+    transparent: true,
+    opacity: 0.32,
+    roughness: 0.1,
+  });
+  const liquidMat = new THREE.MeshStandardMaterial({
+    color,
+    emissive: color,
+    emissiveIntensity: 0.45,
+    roughness: 0.15,
+  });
+  const visorMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    emissive: team === 1 ? 0xf472b6 : 0x4ade80,
+    emissiveIntensity: 0.35,
+    roughness: 0.2,
   });
 
-  // Normal standing body
+  // Normal standing animated body
   const standing = new THREE.Group();
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.0, 0.7), bodyMat);
-  torso.position.y = 0.7;
+
+  // Animated Feet / Shoes
+  const leftFoot = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.44), shoeMat);
+  leftFoot.position.set(-0.22, 0.11, 0.04);
+  leftFoot.castShadow = true;
+  standing.add(leftFoot);
+
+  const rightFoot = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.44), shoeMat);
+  rightFoot.position.set(0.22, 0.11, 0.04);
+  rightFoot.castShadow = true;
+  standing.add(rightFoot);
+
+  // Body pivot for run bob & lean
+  const bodyPivot = new THREE.Group();
+  standing.add(bodyPivot);
+
+  // Rounded Torso
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 0.42, 6, 12), bodyMat);
+  torso.position.y = 0.72;
   torso.castShadow = true;
-  standing.add(torso);
+  bodyPivot.add(torso);
 
-  const head = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.7, 0.75), bodyMat);
-  head.position.y = 1.55;
+  // Rounded Head + Stylized Hair/Tentacle Locks
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 12), skinMat);
+  head.position.y = 1.48;
   head.castShadow = true;
-  standing.add(head);
+  bodyPivot.add(head);
 
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.24, 0.12), visorMat);
-  visor.position.set(0, 1.58, 0.36);
-  standing.add(visor);
+  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.44, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), bodyMat);
+  hairCap.position.y = 1.5;
+  bodyPivot.add(hairCap);
 
-  // Ink tank on back
-  const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.7, 12), darkMat);
-  tank.position.set(0, 0.85, -0.45);
-  standing.add(tank);
+  for (const hx of [-0.24, 0, 0.24]) {
+    const lock = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.52, 8), bodyMat);
+    lock.position.set(hx, 1.38, -0.36);
+    lock.rotation.x = -0.55;
+    bodyPivot.add(lock);
+  }
 
-  // Blaster barrel
-  const gun = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.85), darkMat);
-  gun.position.set(0.45, 0.85, 0.45);
-  standing.add(gun);
+  // Cool Visor Goggles
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.22, 0.2), visorMat);
+  visor.position.set(0, 1.5, 0.34);
+  bodyPivot.add(visor);
+
+  // Boss Golden Crown!
+  if (isBoss) {
+    const crown = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.26, 0.28, 6),
+      new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xeab308, emissiveIntensity: 0.4 })
+    );
+    crown.position.y = 2.04;
+    bodyPivot.add(crown);
+  }
+
+  // Live Transparent Ink Tank on Back
+  const tankGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.72, 12), glassMat);
+  tankGlass.position.set(0, 0.86, -0.44);
+  bodyPivot.add(tankGlass);
+
+  const inkLiquid = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.64, 12), liquidMat);
+  inkLiquid.position.set(0, 0.54, -0.44);
+  // Shift geometry origin to bottom so scaling Y drains cleanly from top down
+  inkLiquid.geometry.translate(0, 0.32, 0);
+  bodyPivot.add(inkLiquid);
+
+  // Detailed 2-tone Ink Blaster with Recoil Pivot
+  const gunPivot = new THREE.Group();
+  gunPivot.position.set(0.45, 0.86, 0.2);
+  const gunBody = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.26, 0.72), darkMat);
+  gunBody.position.z = 0.25;
+  gunPivot.add(gunBody);
+  const gunNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.28, 10), bodyMat);
+  gunNozzle.rotation.x = Math.PI / 2;
+  gunNozzle.position.z = 0.68;
+  gunPivot.add(gunNozzle);
+  bodyPivot.add(gunPivot);
 
   // Human ring indicator on ground
   if (isHuman) {
@@ -227,15 +299,15 @@ function createCharacterMesh(team, isHuman) {
   // Swim squid/blob form
   const swimBlob = new THREE.Mesh(
     new THREE.SphereGeometry(0.55, 14, 12),
-    new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.35 })
+    new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.38, roughness: 0.15 })
   );
-  swimBlob.scale.set(1.1, 0.45, 1.4);
+  swimBlob.scale.set(1.1, 0.45, 1.45);
   swimBlob.position.y = 0.25;
   swimBlob.visible = false;
 
-  // Floating 3D HP Bar above head (for enemies & teammates)
+  // Floating 3D HP Bar above head
   const hpGroup = new THREE.Group();
-  hpGroup.position.set(0, 2.35, 0);
+  hpGroup.position.set(0, 2.38, 0);
   const hpBg = new THREE.Mesh(
     new THREE.PlaneGeometry(1.1, 0.16),
     new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide })
@@ -254,7 +326,7 @@ function createCharacterMesh(team, isHuman) {
   group.add(hpGroup);
   scene.add(group);
 
-  return { group, standing, swimBlob, hpGroup, hpFill, bodyMat };
+  return { group, standing, bodyPivot, leftFoot, rightFoot, gunPivot, inkLiquid, swimBlob, hpGroup, hpFill, bodyMat };
 }
 
 const MAX_HP = 160;
@@ -262,7 +334,7 @@ const MAX_HP = 160;
 function spawnCharacter(team, isHuman, weaponId, index, isBoss = false) {
   const spawnX = isHuman ? -40 : (team === 1 ? -44 : 44);
   const spawnZ = isHuman ? 0 : (index - 1.5) * 4.5;
-  const meshes = createCharacterMesh(team, isHuman);
+  const meshes = createCharacterMesh(team, isHuman, isBoss);
   if (isBoss) {
     meshes.group.scale.set(1.32, 1.32, 1.32);
   }
@@ -289,6 +361,8 @@ function spawnCharacter(team, isHuman, weaponId, index, isBoss = false) {
     bombCooldown: 0,
     respawnTimer: 0,
     hitFlashTimer: 0,
+    gunRecoil: 0,
+    walkPhase: Math.random() * 6,
     swimming: false,
     grounded: true,
     botStateTimer: 0,
@@ -357,6 +431,10 @@ function startMatch() {
   minimapCanvas.classList.remove('hidden');
   killFeedEl.classList.remove('hidden');
   killFeedEl.innerHTML = '';
+  dmgPopupsEl.classList.remove('hidden');
+  dmgPopupsEl.innerHTML = '';
+  floatingPopups = [];
+  lowHpSplatsEl.classList.add('hidden');
   waveBanner.classList.add('hidden');
   respawnBanner.classList.add('hidden');
   ads.hideMenuBanner();
@@ -393,6 +471,7 @@ function fireWeapon(actor) {
   actor.ink = Math.max(0, actor.ink - w.inkCost);
   const waveCfg = getWaveConfig();
   actor.fireCooldown = actor.isHuman ? w.fireRate : w.fireRate * waveCfg.fireMult;
+  actor.gunRecoil = 0.24;
 
   if (actor.isHuman) {
     sound.shoot();
@@ -594,6 +673,22 @@ function addKillToast(text, team) {
   }, 3000);
 }
 
+function spawnDamagePopup(wx, wy, wz, text, isSplat = false) {
+  if (floatingPopups.length > 18) return;
+  const el = document.createElement('div');
+  el.className = 'dmg-num' + (isSplat ? ' splat-pop' : '');
+  el.textContent = text;
+  dmgPopupsEl.appendChild(el);
+  floatingPopups.push({
+    el,
+    x: wx + (Math.random() - 0.5) * 0.6,
+    y: wy,
+    z: wz + (Math.random() - 0.5) * 0.6,
+    life: isSplat ? 0.95 : 0.6,
+    maxLife: isSplat ? 0.95 : 0.6,
+  });
+}
+
 function damageActor(victim, amount, attacker) {
   if (victim.respawnTimer > 0) return;
   victim.hp -= amount;
@@ -605,11 +700,17 @@ function damageActor(victim, amount, attacker) {
     hitmarkerTimer = 0.16;
     hitmarkerEl.classList.remove('hidden');
     sound.hit();
+    if (amount < 500) {
+      spawnDamagePopup(victim.x, victim.y + 2.1, victim.z, `-${Math.round(amount)}`);
+    }
   }
   if (victim.hp <= 0) {
     victim.hp = 0;
     victim.respawnTimer = 3.0;
     victim.group.visible = false;
+    if (attacker && attacker.isHuman) {
+      spawnDamagePopup(victim.x, victim.y + 2.4, victim.z, 'SPLAT!', true);
+    }
     if (victim.isHuman) streakCount = 0;
     arena.splatInk(victim.x, victim.z, 3.2, attacker.team);
     spawnSplash(victim.x, 1.0, victim.z, TEAM_COLORS[attacker.team].hex, 14);
@@ -711,6 +812,8 @@ function updateBotAI(bot, dt) {
 }
 
 function update(dt) {
+  envTime += dt;
+  arena.updateEnvironment(envTime, dt);
   if (mode !== 'playing') return;
 
   if (hitmarkerTimer > 0) {
@@ -853,32 +956,65 @@ function update(dt) {
     }
     if (p.isHuman) {
       damageFlashEl.classList.toggle('hidden', !takingInkDamage);
+      lowHpSplatsEl.classList.toggle('hidden', p.hp >= p.maxHp * 0.42);
     }
 
     p.x += mx * speed * dt;
     p.z += mz * speed * dt;
 
-    // Gravity & Jump
-    p.vy -= 24 * dt;
+    // Gravity, Ramps, Elevated Decks & Jump Pads!
+    p.vy -= 26 * dt;
     p.y += p.vy * dt;
-    if (p.y <= 0) {
-      p.y = 0;
+    const floorH = arena.getFloorHeightAt(p.x, p.z);
+    if (p.y <= floorH) {
+      p.y = floorH;
       p.vy = 0;
       p.grounded = true;
+    } else {
+      p.grounded = false;
+    }
+
+    const padPower = arena.checkJumpPad(p.x, p.z, p.y);
+    if (padPower > 0 && p.vy <= 2) {
+      p.vy = padPower;
+      p.grounded = false;
+      sound.jump();
+      spawnSplash(p.x, p.y + 0.4, p.z, 0x38bdf8, 8);
     }
 
     arena.resolveEntityCollision(p, 0.75);
 
-    // Paint subtle trail ONLY on neutral/own ink (never overwrite enemy ink just by walking!)
+    // Paint subtle trail ONLY on neutral ink
     if (inkUnder === 0 && Math.hypot(mx, mz) > 0.2 && p.grounded && Math.random() < 0.14) {
       arena.splatInk(p.x, p.z, 0.75, p.team);
     }
 
-    // Update 3D Mesh & Floating HP Bar
+    // Update 3D Mesh, Run Cycle Animation, Gun Recoil & Live Ink Tank
     p.group.position.set(p.x, p.y, p.z);
     p.group.rotation.y = Math.atan2(p.aimX, p.aimZ);
-    p.standing.visible = !(p.swimming && inkUnder === p.team);
-    p.swimBlob.visible = p.swimming && inkUnder === p.team;
+    const isSwimVis = p.swimming && inkUnder === p.team;
+    p.standing.visible = !isSwimVis;
+    p.swimBlob.visible = isSwimVis;
+
+    const moveMag = Math.hypot(mx, mz);
+    if (moveMag > 0.1 && p.grounded) {
+      p.walkPhase += dt * (speed * 1.45);
+      const swing = Math.sin(p.walkPhase);
+      p.leftFoot.position.z = 0.04 + swing * 0.24;
+      p.rightFoot.position.z = 0.04 - swing * 0.24;
+      p.bodyPivot.position.y = Math.abs(Math.cos(p.walkPhase)) * 0.09;
+      p.bodyPivot.rotation.x = 0.1;
+    } else {
+      p.leftFoot.position.z *= 0.85;
+      p.rightFoot.position.z *= 0.85;
+      p.bodyPivot.position.y *= 0.85;
+      p.bodyPivot.rotation.x *= 0.85;
+    }
+
+    if (p.gunRecoil > 0) p.gunRecoil = Math.max(0, p.gunRecoil - dt * 1.6);
+    p.gunPivot.position.z = 0.2 - p.gunRecoil;
+    p.inkLiquid.scale.y = Math.max(0.02, p.ink / 100);
+
     if (!p.isHuman && p.hpGroup) {
       const hpRatio = Math.max(0.01, p.hp / p.maxHp);
       p.hpFill.scale.x = hpRatio;
@@ -1098,6 +1234,30 @@ function update(dt) {
   } else {
     updateFastHUD();
   }
+
+  // Update 3D->2D Floating Damage Popups
+  const projVec = new THREE.Vector3();
+  const wView = window.innerWidth;
+  const hView = window.innerHeight;
+  for (let i = floatingPopups.length - 1; i >= 0; i--) {
+    const fp = floatingPopups[i];
+    fp.life -= dt;
+    fp.y += dt * 1.6;
+    if (fp.life <= 0) {
+      fp.el.remove();
+      floatingPopups.splice(i, 1);
+      continue;
+    }
+    projVec.set(fp.x, fp.y, fp.z).project(camera);
+    if (projVec.z > 1) {
+      fp.el.style.display = 'none';
+    } else {
+      fp.el.style.display = 'block';
+      fp.el.style.left = `${(projVec.x * 0.5 + 0.5) * wView}px`;
+      fp.el.style.top = `${(-projVec.y * 0.5 + 0.5) * hView}px`;
+      fp.el.style.opacity = `${Math.min(1, (fp.life / fp.maxLife) * 1.4)}`;
+    }
+  }
 }
 
 function updateFastHUD() {
@@ -1148,9 +1308,11 @@ function endMatch() {
   touchUiEl.classList.add('hidden');
   crosshairEl.classList.add('hidden');
   killFeedEl.classList.add('hidden');
+  dmgPopupsEl.classList.add('hidden');
   waveBanner.classList.add('hidden');
   minimapCanvas.classList.add('hidden');
   damageFlashEl.classList.add('hidden');
+  lowHpSplatsEl.classList.add('hidden');
   aimReticle.visible = false;
   aimLine.visible = false;
   respawnBanner.classList.add('hidden');

@@ -2,6 +2,7 @@ import * as THREE from './lib/three.module.min.js';
 import { ads } from './ads.js';
 import { ARENA_HALF, TEAM_COLORS, createArena } from './arena.js';
 import { sound } from './audio.js';
+import { createStylizedCharacter, setCharacterScene } from './characters.js';
 import { WEAPONS } from './weapons.js';
 
 const canvas = document.getElementById('game-canvas');
@@ -72,6 +73,7 @@ dirLight.shadow.camera.bottom = -62;
 scene.add(dirLight);
 
 const arena = createArena(scene);
+setCharacterScene(scene);
 const obstacleMeshes = arena.obstacles.map((o) => o.mesh);
 
 // Shared glossy liquid materials for 60fps paint streams
@@ -128,6 +130,7 @@ window.addEventListener('resize', onResize);
 onResize();
 
 // Game State
+let selectedChar = 'duck';
 let selectedWeapon = 'blaster';
 let mode = 'menu'; // 'menu' | 'playing' | 'ended'
 let matchTimer = 240;
@@ -170,7 +173,16 @@ const input = {
 
 const keys = new Set();
 
-// Weapon Selection
+// Character & Weapon Selection
+document.querySelectorAll('.char-card').forEach((card) => {
+  card.addEventListener('click', () => {
+    sound.unlock();
+    document.querySelectorAll('.char-card').forEach((c) => c.classList.remove('selected'));
+    card.classList.add('selected');
+    selectedChar = card.dataset.char;
+  });
+});
+
 document.querySelectorAll('.weapon-card').forEach((card) => {
   card.addEventListener('click', () => {
     sound.unlock();
@@ -180,161 +192,14 @@ document.querySelectorAll('.weapon-card').forEach((card) => {
   });
 });
 
-function createCharacterMesh(team, isHuman, isBoss = false) {
-  const group = new THREE.Group();
-  const color = TEAM_COLORS[team].hex;
-  const bodyMat = new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.06 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.55 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
-  const shoeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0.32,
-    roughness: 0.1,
-  });
-  const liquidMat = new THREE.MeshStandardMaterial({
-    color,
-    emissive: color,
-    emissiveIntensity: 0.45,
-    roughness: 0.15,
-  });
-  const visorMat = new THREE.MeshStandardMaterial({
-    color: 0x0f172a,
-    emissive: team === 1 ? 0xf472b6 : 0x4ade80,
-    emissiveIntensity: 0.35,
-    roughness: 0.2,
-  });
-
-  // Normal standing animated body
-  const standing = new THREE.Group();
-
-  // Animated Feet / Shoes
-  const leftFoot = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.44), shoeMat);
-  leftFoot.position.set(-0.22, 0.11, 0.04);
-  leftFoot.castShadow = true;
-  standing.add(leftFoot);
-
-  const rightFoot = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.44), shoeMat);
-  rightFoot.position.set(0.22, 0.11, 0.04);
-  rightFoot.castShadow = true;
-  standing.add(rightFoot);
-
-  // Body pivot for run bob & lean
-  const bodyPivot = new THREE.Group();
-  standing.add(bodyPivot);
-
-  // Rounded Torso
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.36, 0.42, 6, 12), bodyMat);
-  torso.position.y = 0.72;
-  torso.castShadow = true;
-  bodyPivot.add(torso);
-
-  // Rounded Head + Stylized Hair/Tentacle Locks
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 12), skinMat);
-  head.position.y = 1.48;
-  head.castShadow = true;
-  bodyPivot.add(head);
-
-  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.44, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), bodyMat);
-  hairCap.position.y = 1.5;
-  bodyPivot.add(hairCap);
-
-  for (const hx of [-0.24, 0, 0.24]) {
-    const lock = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.52, 8), bodyMat);
-    lock.position.set(hx, 1.38, -0.36);
-    lock.rotation.x = -0.55;
-    bodyPivot.add(lock);
-  }
-
-  // Cool Visor Goggles
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.22, 0.2), visorMat);
-  visor.position.set(0, 1.5, 0.34);
-  bodyPivot.add(visor);
-
-  // Boss Golden Crown!
-  if (isBoss) {
-    const crown = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.32, 0.26, 0.28, 6),
-      new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xeab308, emissiveIntensity: 0.4 })
-    );
-    crown.position.y = 2.04;
-    bodyPivot.add(crown);
-  }
-
-  // Live Transparent Ink Tank on Back
-  const tankGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.72, 12), glassMat);
-  tankGlass.position.set(0, 0.86, -0.44);
-  bodyPivot.add(tankGlass);
-
-  const inkLiquid = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.64, 12), liquidMat);
-  inkLiquid.position.set(0, 0.54, -0.44);
-  // Shift geometry origin to bottom so scaling Y drains cleanly from top down
-  inkLiquid.geometry.translate(0, 0.32, 0);
-  bodyPivot.add(inkLiquid);
-
-  // Detailed 2-tone Ink Blaster with Recoil Pivot
-  const gunPivot = new THREE.Group();
-  gunPivot.position.set(0.45, 0.86, 0.2);
-  const gunBody = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.26, 0.72), darkMat);
-  gunBody.position.z = 0.25;
-  gunPivot.add(gunBody);
-  const gunNozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.28, 10), bodyMat);
-  gunNozzle.rotation.x = Math.PI / 2;
-  gunNozzle.position.z = 0.68;
-  gunPivot.add(gunNozzle);
-  bodyPivot.add(gunPivot);
-
-  // Human ring indicator on ground
-  if (isHuman) {
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.78, 0.96, 24),
-      new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide })
-    );
-    ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.06;
-    group.add(ring);
-  }
-
-  // Swim squid/blob form
-  const swimBlob = new THREE.Mesh(
-    new THREE.SphereGeometry(0.55, 14, 12),
-    new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.38, roughness: 0.15 })
-  );
-  swimBlob.scale.set(1.1, 0.45, 1.45);
-  swimBlob.position.y = 0.25;
-  swimBlob.visible = false;
-
-  // Floating 3D HP Bar above head
-  const hpGroup = new THREE.Group();
-  hpGroup.position.set(0, 2.38, 0);
-  const hpBg = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.1, 0.16),
-    new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide })
-  );
-  const hpFill = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.02, 0.1),
-    new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide })
-  );
-  hpFill.position.z = 0.01;
-  hpGroup.add(hpBg);
-  hpGroup.add(hpFill);
-  if (isHuman) hpGroup.visible = false;
-
-  group.add(standing);
-  group.add(swimBlob);
-  group.add(hpGroup);
-  scene.add(group);
-
-  return { group, standing, bodyPivot, leftFoot, rightFoot, gunPivot, inkLiquid, swimBlob, hpGroup, hpFill, bodyMat };
-}
-
 const MAX_HP = 160;
 
 function spawnCharacter(team, isHuman, weaponId, index, isBoss = false) {
   const spawnX = isHuman ? -40 : (team === 1 ? -44 : 44);
   const spawnZ = isHuman ? 0 : (index - 1.5) * 4.5;
-  const meshes = createCharacterMesh(team, isHuman, isBoss);
+  const enemyChar = selectedChar === 'duck' ? 'croc' : 'duck';
+  const species = team === 1 ? selectedChar : enemyChar;
+  const meshes = createStylizedCharacter(species, team, isHuman, isBoss);
   if (isBoss) {
     meshes.group.scale.set(1.32, 1.32, 1.32);
   }
@@ -861,8 +726,10 @@ function update(dt) {
 
     if (p.hitFlashTimer > 0) {
       p.hitFlashTimer -= dt;
-      p.bodyMat.emissive.setHex(p.hitFlashTimer > 0 ? 0xffffff : 0x000000);
-      p.bodyMat.emissiveIntensity = p.hitFlashTimer > 0 ? 0.75 : 0;
+      for (const m of p.flashMats) {
+        m.emissive.setHex(p.hitFlashTimer > 0 ? 0xffffff : 0x000000);
+        m.emissiveIntensity = p.hitFlashTimer > 0 ? 0.65 : 0;
+      }
     }
 
     if (p.fireCooldown > 0) p.fireCooldown -= dt;

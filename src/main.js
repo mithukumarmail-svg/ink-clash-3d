@@ -50,7 +50,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x38bdf8);
 scene.fog = new THREE.Fog(0x7dd3fc, 80, 210);
 
-const BASE_FOV = 45;
+const BASE_FOV = 40;
 const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 240);
 
 // Bright Sunny Harbor Lighting

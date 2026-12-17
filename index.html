@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#0f172a" />
+  <title>InkClash 3D — Ink Shooting Arena</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- Top Match HUD -->
+    <div id="hud" class="hidden">
+      <div class="hud-left">
+        <div class="pill" id="hud-hp">❤️ 100</div>
+        <div class="pill" id="hud-ink">💧 100%</div>
+      </div>
+
+      <div class="turf-bar-wrap">
+        <div class="turf-labels">
+          <span class="team-blue" id="hud-blue-pct">🩷 0</span>
+          <span class="match-timer" id="hud-timer">4:00</span>
+          <span class="team-orange" id="hud-orange-pct">0 💚</span>
+        </div>
+        <div class="turf-track">
+          <div class="turf-fill-blue" id="turf-fill-blue" style="width: 50%"></div>
+          <div class="turf-fill-orange" id="turf-fill-orange" style="width: 50%"></div>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <div class="pill diff-pill" id="hud-diff">🔥 Wave 1</div>
+        <div class="pill" id="hud-splats">💥 0</div>
+        <button class="icon-btn" id="btn-sound" aria-label="Toggle Sound">🔊</button>
+      </div>
+    </div>
+
+    <!-- Center Crosshair + Inline Ink Tank Gauge + Hitmarker -->
+    <div id="crosshair" class="crosshair hidden">
+      <div class="hitmarker hidden" id="hitmarker">✕</div>
+      <div class="crosshair-ink-bar">
+        <div class="crosshair-ink-fill" id="crosshair-ink-fill" style="height: 100%"></div>
+      </div>
+    </div>
+    <div id="kill-feed" class="kill-feed hidden"></div>
+    <canvas id="minimap" class="minimap hidden" width="96" height="96"></canvas>
+    <div id="damage-flash" class="damage-flash hidden"></div>
+
+    <!-- Respawn & Escalation Banners -->
+    <div id="wave-banner" class="wave-banner hidden">⚠️ WAVE 2: ENEMIES FASTER!</div>
+    <div id="respawn-banner" class="respawn-banner hidden">
+      Splatted! Respawning in <span id="respawn-secs">3</span>...
+    </div>
+
+    <!-- Mobile Twin-Stick Touch Controls -->
+    <div id="touch-ui" class="hidden">
+      <div class="stick-zone" id="move-stick-zone">
+        <div class="stick-base" id="move-stick-base">
+          <div class="stick-knob" id="move-stick-knob"></div>
+        </div>
+      </div>
+
+      <div class="right-controls">
+        <div class="ability-arc">
+          <button class="abil-btn swim-btn" id="btn-swim">🏊<span>SWIM</span></button>
+          <button class="abil-btn jump-btn" id="btn-jump">🦘<span>JUMP</span></button>
+          <button class="abil-btn bomb-btn" id="btn-bomb">💣<span>BOMB</span></button>
+          <button class="abil-btn spec-btn" id="btn-special" disabled>⚡<span id="spec-pct">0%</span></button>
+        </div>
+        <button class="fire-pad-btn" id="btn-fire">🔥<span>FIRE</span></button>
+      </div>
+    </div>
+
+    <!-- Overlays -->
+    <div id="overlay" class="overlay">
+      <div class="card" id="menu-card">
+        <div class="badge-row">🔫 3D INK SHOOTER · 4v4</div>
+        <h1>InkClash 3D</h1>
+        <p class="subtitle">Shoot &amp; splat enemies to score points! Paint the floor for safe speed &amp; healing.</p>
+
+        <div class="weapon-grid" id="weapon-select">
+          <button class="weapon-card selected" data-weapon="blaster">
+            <span class="w-icon">🔫</span>
+            <strong>Blaster</strong>
+            <small>Fast auto-fire</small>
+          </button>
+          <button class="weapon-card" data-weapon="spreader">
+            <span class="w-icon">🖌️</span>
+            <strong>Spreader</strong>
+            <small>Wide 3-way paint</small>
+          </button>
+          <button class="weapon-card" data-weapon="jet">
+            <span class="w-icon">⚡</span>
+            <strong>Ink Jet</strong>
+            <small>Long-range snipe</small>
+          </button>
+        </div>
+
+        <button class="primary-btn" id="btn-play">▶ START 4v4 MATCH</button>
+        <p class="controls-note">📱 Touch: Left Stick Move · Drag/Fire to Aim &nbsp;|&nbsp; ⌨️ WASD + Mouse + Shift/Space/E/Q</p>
+      </div>
+
+      <div class="card hidden" id="end-card">
+        <div class="result-badge" id="end-badge">🏆 VICTORY!</div>
+        <h2 id="end-title">Pink Team Wins!</h2>
+        <div class="end-bars">
+          <div class="end-stat"><span class="team-blue">Pink Splats:</span> <strong id="end-blue">0</strong></div>
+          <div class="end-stat"><span class="team-orange">Green Splats:</span> <strong id="end-orange">0</strong></div>
+          <div class="end-stat"><span>Your Splats:</span> <strong id="end-splats">0</strong></div>
+        </div>
+        <div class="btn-stack">
+          <button class="primary-btn" id="btn-rematch">🔄 Play Again</button>
+          <button class="secondary-btn" id="btn-to-menu">Change Weapon</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Portrait Rotate Prompt (mobile) -->
+    <div id="rotate-overlay" class="rotate-overlay">
+      <div class="rotate-icon">📱</div>
+      <h2>Rotate Your Phone</h2>
+      <p>InkClash 3D is built for horizontal (landscape) play.</p>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

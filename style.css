@@ -470,6 +470,8 @@ html, body {
   border-radius: 22px;
   padding: 22px 20px;
   max-width: 480px;
+  max-height: 92dvh;
+  overflow-y: auto;
   width: 100%;
   text-align: center;
   color: #f8fafc;

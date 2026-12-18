@@ -17,15 +17,19 @@
     <!-- Top Match HUD -->
     <div id="hud" class="hidden">
       <div class="hud-left">
-        <div class="pill" id="hud-hp">❤️ 100</div>
-        <div class="pill" id="hud-ink">💧 100%</div>
+        <div class="hp-bar-pill" id="hud-hp-wrap">
+          <span class="hp-icon">❤️</span>
+          <div class="hp-track"><div class="hp-fill" id="hud-hp-fill" style="width:100%"></div></div>
+          <span class="hp-val" id="hud-hp">100</span>
+        </div>
+        <div class="pill compact-pill" id="hud-ink">💧 100%</div>
       </div>
 
       <div class="turf-bar-wrap">
         <div class="turf-labels">
-          <span class="team-blue" id="hud-blue-pct">🩷 0</span>
+          <span class="team-blue" id="hud-blue-pct">🩷 0 · 0%</span>
           <span class="match-timer" id="hud-timer">4:00</span>
-          <span class="team-orange" id="hud-orange-pct">0 💚</span>
+          <span class="team-orange" id="hud-orange-pct">0% · 0 💚</span>
         </div>
         <div class="turf-track">
           <div class="turf-fill-blue" id="turf-fill-blue" style="width: 50%"></div>
@@ -34,31 +38,42 @@
       </div>
 
       <div class="hud-right">
-        <div class="pill diff-pill" id="hud-diff">🔥 Wave 1</div>
-        <div class="pill" id="hud-splats">💥 0</div>
-        <button class="icon-btn" id="btn-gyro" title="Toggle Gyro Aim" aria-label="Toggle Gyro">🧭</button>
-        <button class="icon-btn" id="btn-sound" aria-label="Toggle Sound">🔊</button>
-        <button class="icon-btn" id="btn-pause" title="Pause Game" aria-label="Pause Game">⏸</button>
+        <div class="pill compact-pill diff-pill" id="hud-diff">W1</div>
+        <div class="pill compact-pill" id="hud-splats">💥 0</div>
+        <button class="icon-btn compact-icon" id="btn-gyro" title="Toggle Gyro Aim" aria-label="Toggle Gyro">🧭</button>
+        <button class="icon-btn compact-icon" id="btn-sound" aria-label="Toggle Sound">🔊</button>
+        <button class="icon-btn compact-icon" id="btn-pause" title="Pause Game" aria-label="Pause Game">⏸</button>
       </div>
     </div>
 
-    <!-- Center Crosshair + Inline Ink Tank Gauge + Hitmarker -->
+    <!-- Center Crosshair + Inline Ink Tank Gauge + Hitmarker + Damage Direction -->
     <div id="crosshair" class="crosshair hidden">
       <div class="hitmarker hidden" id="hitmarker">✕</div>
       <div class="crosshair-ink-bar">
         <div class="crosshair-ink-fill" id="crosshair-ink-fill" style="height: 100%"></div>
       </div>
     </div>
+    <div id="dmg-dir-wrap" class="dmg-dir-wrap hidden">
+      <div class="dmg-arc dmg-top hidden" id="dmg-top"></div>
+      <div class="dmg-arc dmg-bottom hidden" id="dmg-bottom"></div>
+      <div class="dmg-arc dmg-left hidden" id="dmg-left"></div>
+      <div class="dmg-arc dmg-right hidden" id="dmg-right"></div>
+    </div>
     <div id="kill-feed" class="kill-feed hidden"></div>
     <div id="dmg-popups" class="dmg-popups hidden"></div>
-    <canvas id="minimap" class="minimap hidden" width="112" height="66"></canvas>
+    <canvas id="minimap" class="minimap hidden" width="156" height="92"></canvas>
     <div id="damage-flash" class="damage-flash hidden"></div>
     <div id="low-hp-splats" class="low-hp-splats hidden"></div>
 
-    <!-- Respawn & Escalation Banners -->
+    <!-- Countdown, Respawn & Escalation Banners -->
+    <div id="countdown-overlay" class="countdown-overlay hidden">
+      <div class="countdown-num" id="countdown-num">3</div>
+      <div class="countdown-obj" id="countdown-obj">OBJECTIVE: Splat 28 enemies &amp; paint the arena to win!</div>
+    </div>
     <div id="wave-banner" class="wave-banner hidden">⚠️ WAVE 2: ENEMIES FASTER!</div>
     <div id="respawn-banner" class="respawn-banner hidden">
-      Splatted! Respawning in <span id="respawn-secs">3</span>...
+      <div id="respawn-killer">Splatted!</div>
+      <div class="respawn-sub">Respawning in <span id="respawn-secs">3</span>s...</div>
     </div>
 
     <!-- Mobile Twin-Stick Touch Controls -->
@@ -176,7 +191,7 @@
           <div class="end-stat"><span class="team-blue">Pink Paint:</span> <strong id="end-blue-paint">0%</strong></div>
           <div class="end-stat"><span class="team-orange">Green Paint:</span> <strong id="end-orange-paint">0%</strong></div>
         </div>
-        <div class="end-my-splats">Your Splats: <strong id="end-splats">0</strong></div>
+        <div class="end-my-splats">Your Splats: <strong id="end-splats">0</strong> &nbsp;|&nbsp; Reward: <strong id="end-reward">+0 🪙</strong></div>
         <div class="btn-stack">
           <button class="primary-btn" id="btn-rematch">🔄 Play Again</button>
           <button class="secondary-btn" id="btn-to-menu">🏠 Main Menu</button>

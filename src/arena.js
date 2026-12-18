@@ -563,6 +563,65 @@ export function createArena(scene) {
     }
   }
 
+  function intersectBoxSegment(x1, y1, z1, x2, y2, z2, minX, maxX, minY, maxY, minZ, maxZ) {
+    let tmin = 0;
+    let tmax = 1;
+    const axes = [
+      [x1, x2 - x1, minX, maxX],
+      [y1, y2 - y1, minY, maxY],
+      [z1, z2 - z1, minZ, maxZ],
+    ];
+    for (const [p, d, bmin, bmax] of axes) {
+      if (Math.abs(d) < 1e-6) {
+        if (p < bmin || p > bmax) return null;
+      } else {
+        let t1 = (bmin - p) / d;
+        let t2 = (bmax - p) / d;
+        if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+        tmin = Math.max(tmin, t1);
+        tmax = Math.min(tmax, t2);
+        if (tmin > tmax) return null;
+      }
+    }
+    return tmin;
+  }
+
+  function segmentHitsObstacle(x1, y1, z1, x2, y2, z2) {
+    let best = null;
+    for (const ob of obstacles) {
+      const t = intersectBoxSegment(x1, y1, z1, x2, y2, z2, ob.minX, ob.maxX, 0, ob.h, ob.minZ, ob.maxZ);
+      if (t !== null && (!best || t < best.t)) {
+        best = {
+          ob,
+          t,
+          x: x1 + (x2 - x1) * t,
+          y: y1 + (y2 - y1) * t,
+          z: z1 + (z2 - z1) * t,
+        };
+      }
+    }
+    for (const dk of decks) {
+      const t = intersectBoxSegment(
+        x1, y1, z1, x2, y2, z2,
+        dk.x - dk.w / 2, dk.x + dk.w / 2, 0, dk.h, dk.z - dk.d / 2, dk.z + dk.d / 2
+      );
+      if (t !== null && (!best || t < best.t)) {
+        best = {
+          ob: null,
+          t,
+          x: x1 + (x2 - x1) * t,
+          y: y1 + (y2 - y1) * t,
+          z: z1 + (z2 - z1) * t,
+        };
+      }
+    }
+    return best;
+  }
+
+  function hasLineOfSight(x1, y1, z1, x2, y2, z2) {
+    return segmentHitsObstacle(x1, y1, z1, x2, y2, z2) === null;
+  }
+
   return {
     obstacles,
     resetSplat,
@@ -574,5 +633,7 @@ export function createArena(scene) {
     updateEnvironment,
     renderMinimap,
     resolveEntityCollision,
+    segmentHitsObstacle,
+    hasLineOfSight,
   };
 }

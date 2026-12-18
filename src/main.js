@@ -221,6 +221,7 @@ let camShake = 0;
 let camKickBack = 0;
 let camFovOffset = 0;
 let swimCamBlend = 0;
+let prevHumanSwim = false;
 let gyroEnabled = true;
 
 const input = {
@@ -370,7 +371,9 @@ function startMatch() {
   camKickBack = 0;
   camFovOffset = 0;
   swimCamBlend = 0;
+  prevHumanSwim = false;
   resetGyroFilter();
+  sound.startMusic();
   camera.position.set(humanPlayer.x - 6.2, 3.0, humanPlayer.z + 0.85);
   camera.lookAt(humanPlayer.x + 10, 1.45, humanPlayer.z);
   mode = 'playing';
@@ -411,7 +414,7 @@ function getWaveConfig() {
 
 function triggerWaveEscalation(newWave) {
   currentWave = newWave;
-  sound.special();
+  sound.wave();
   if (newWave === 2) {
     waveBanner.textContent = '⚠️ MINUTE 2: OPPONENTS FASTER & SHARPER!';
   } else if (newWave === 3) {
@@ -435,7 +438,7 @@ function fireWeapon(actor) {
   actor.gunRecoil = 0.24;
 
   if (actor.isHuman) {
-    sound.shoot();
+    sound.shoot(w.id);
     // Clean tactile camera kickback & subtle harmonic pop (never jitters aiming!)
     camKickBack = Math.min(0.18, camKickBack + (w.id === 'jet' ? 0.12 : w.id === 'spreader' ? 0.09 : 0.055));
     camRecoilPitch = Math.min(0.018, camRecoilPitch + (w.id === 'jet' ? 0.012 : 0.005));
@@ -510,7 +513,7 @@ function throwBomb(actor) {
   if (actor.bombCooldown > 0 || actor.ink < 25) return;
   actor.ink -= 25;
   actor.bombCooldown = 3.2;
-  if (actor.isHuman) sound.jump();
+  if (actor.isHuman) sound.bombThrow();
 
   const mesh = new THREE.Mesh(
     new THREE.SphereGeometry(0.42, 10, 10),
@@ -668,7 +671,12 @@ function damageActor(victim, amount, attacker) {
     if (attacker && attacker.isHuman) {
       spawnDamagePopup(victim.x, victim.y + 2.4, victim.z, 'SPLAT!', true);
     }
-    if (victim.isHuman) streakCount = 0;
+    if (victim.isHuman) {
+      streakCount = 0;
+      sound.playerOut();
+    } else if (attacker && attacker.isHuman) {
+      sound.splat();
+    }
     arena.splatInk(victim.x, victim.z, 3.2, attacker.team);
     spawnSplash(victim.x, 1.0, victim.z, TEAM_COLORS[attacker.team].hex, 14);
     if (attacker && attacker.team) {
@@ -889,7 +897,10 @@ function update(dt) {
         p.hp = p.maxHp;
         p.ink = 100;
         p.group.visible = true;
-        if (p.isHuman) respawnBanner.classList.add('hidden');
+        if (p.isHuman) {
+          respawnBanner.classList.add('hidden');
+          sound.respawn();
+        }
       }
       continue;
     }
@@ -1017,7 +1028,7 @@ function update(dt) {
     if (padPower > 0 && p.vy <= 2) {
       p.vy = padPower;
       p.grounded = false;
-      sound.jump();
+      if (p.isHuman) sound.jumpPad();
       spawnSplash(p.x, p.y + 0.4, p.z, 0x38bdf8, 8);
     }
 
@@ -1046,6 +1057,10 @@ function update(dt) {
     p.group.position.set(p.x, p.y, p.z);
     p.group.rotation.y = Math.atan2(p.aimX, p.aimZ);
     const isSwimVis = p.swimming && inkUnder === p.team;
+    if (p.isHuman && isSwimVis !== prevHumanSwim) {
+      prevHumanSwim = isSwimVis;
+      sound.transform(isSwimVis);
+    }
     p.standing.visible = !isSwimVis;
     p.swimBlob.visible = isSwimVis;
 
@@ -1234,9 +1249,19 @@ function update(dt) {
   const shoulderOffset = 0.85 * (1 - swimCamBlend * 0.45);
   const camHeight = 3.0 + swimCamBlend * 1.0 - Math.sin(effPitch) * 2.4;
 
-  const targetCamX = Math.max(-ARENA_HALF_X - 3.5, Math.min(ARENA_HALF_X + 3.5, humanPlayer.x - fx * camDist + rx * shoulderOffset));
-  const targetCamZ = Math.max(-ARENA_HALF_Z - 3.5, Math.min(ARENA_HALF_Z + 3.5, humanPlayer.z - fz * camDist + rz * shoulderOffset));
-  const targetCamY = Math.max(1.2, humanPlayer.y + camHeight);
+  let targetCamX = Math.max(-ARENA_HALF_X - 3.5, Math.min(ARENA_HALF_X + 3.5, humanPlayer.x - fx * camDist + rx * shoulderOffset));
+  let targetCamZ = Math.max(-ARENA_HALF_Z - 3.5, Math.min(ARENA_HALF_Z + 3.5, humanPlayer.z - fz * camDist + rz * shoulderOffset));
+  let targetCamY = Math.max(1.2, humanPlayer.y + camHeight);
+
+  // Spring-arm camera collision: pull camera in front of containers/walls so it never clips inside objects!
+  const camOriginY = humanPlayer.y + 1.5;
+  const camWallHit = arena.segmentHitsObstacle(humanPlayer.x, camOriginY, humanPlayer.z, targetCamX, targetCamY, targetCamZ);
+  if (camWallHit && camWallHit.t < 0.98) {
+    const safeT = Math.max(0.28, camWallHit.t * 0.86);
+    targetCamX = humanPlayer.x + (targetCamX - humanPlayer.x) * safeT;
+    targetCamY = camOriginY + (targetCamY - camOriginY) * safeT;
+    targetCamZ = humanPlayer.z + (targetCamZ - humanPlayer.z) * safeT;
+  }
 
   // Move camera cleanly FIRST (without recoil/kick/shake) so raycast aiming never jitters or drifts!
   camera.position.x += (targetCamX - camera.position.x) * Math.min(1, dt * 24);
@@ -1418,9 +1443,10 @@ function updateHUD() {
 
 function endMatch() {
   mode = 'ended';
-  sound.win();
+  sound.stopMusic();
   const sc = getCombinedTeamScores();
   const pinkWon = sc.p1Total !== sc.p2Total ? sc.p1Total > sc.p2Total : sc.p1Splats >= sc.p2Splats;
+  sound.win(pinkWon);
 
   document.getElementById('end-badge').textContent = pinkWon ? '🏆 VICTORY!' : '💥 DEFEAT';
   document.getElementById('end-title').textContent = pinkWon ? 'Pink Team Wins!' : 'Green Team Wins!';
@@ -1699,7 +1725,7 @@ async function initGyroSensors() {
 
   gyroListenerBound = true;
 
-  window.addEventListener('deviceorientation', (e) => {
+  const handleOrientation = (e) => {
     if (!gyroEnabled || mode !== 'playing' || e.alpha === null || e.beta === null || e.gamma === null) {
       resetGyroFilter();
       return;
@@ -1709,7 +1735,10 @@ async function initGyroSensors() {
     const alpha = e.alpha * degToRad;
     const beta = e.beta * degToRad;
     const gamma = e.gamma * degToRad;
-    const screenAngle = ((window.screen && window.screen.orientation && window.screen.orientation.angle) || window.orientation || 90) * degToRad;
+    const rawScreenAngle = (window.screen && window.screen.orientation && window.screen.orientation.angle !== undefined)
+      ? window.screen.orientation.angle
+      : (window.orientation !== undefined ? window.orientation : 90);
+    const screenAngle = rawScreenAngle * degToRad;
 
     // Three.js DeviceOrientationControls exact quaternion math (gimbal-lock free!)
     gyroEuler.set(beta, alpha, -gamma, 'YXZ');
@@ -1732,16 +1761,16 @@ async function initGyroSensors() {
     let stepYaw = rawYaw - smoothPhoneYaw;
     if (stepYaw > Math.PI) stepYaw -= Math.PI * 2;
     if (stepYaw < -Math.PI) stepYaw += Math.PI * 2;
-    const stepPitch = rawPitch - smoothPhonePitch;
+    let stepPitch = rawPitch - smoothPhonePitch;
 
-    // Ignore orientation jumps > 25 deg in a single frame
-    if (Math.abs(stepYaw) > 0.45 || Math.abs(stepPitch) > 0.45) {
+    // Clamp extreme single-frame spikes without dropping tracking
+    if (Math.abs(stepYaw) > 1.2 || Math.abs(stepPitch) > 1.2) {
       resetGyroFilter();
       return;
     }
 
-    // Low-pass filter sensor noise before comparing against stationary deadband
-    const filterAlpha = 0.34;
+    // Responsive low-pass filter
+    const filterAlpha = 0.65;
     smoothPhoneYaw += stepYaw * filterAlpha;
     if (smoothPhoneYaw > Math.PI) smoothPhoneYaw -= Math.PI * 2;
     if (smoothPhoneYaw < -Math.PI) smoothPhoneYaw += Math.PI * 2;
@@ -1752,10 +1781,10 @@ async function initGyroSensors() {
     if (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
     const diffPitch = smoothPhonePitch - anchorPhonePitch;
 
-    // Stationary deadband cone (~0.32 deg) keeps camera 100% still when untouched!
-    const STILL_DEADBAND = 0.0055;
-    const yawSens = 1.05 * settings.gyroSens;
-    const pitchSens = 1.25 * settings.gyroSens;
+    // Light deadband (~0.125 deg) stops table jitter while keeping tilting snappy!
+    const STILL_DEADBAND = 0.0022;
+    const yawSens = 1.15 * settings.gyroSens;
+    const pitchSens = 1.3 * settings.gyroSens;
 
     if (Math.abs(diffYaw) > STILL_DEADBAND) {
       const moveYaw = diffYaw - Math.sign(diffYaw) * STILL_DEADBAND;
@@ -1769,12 +1798,24 @@ async function initGyroSensors() {
       camPitch = Math.max(-0.68, Math.min(0.42, camPitch + movePitch * pitchSens));
       anchorPhonePitch += movePitch;
     }
+  };
+
+  let gotRelativeOrientation = false;
+  window.addEventListener('deviceorientation', (e) => {
+    if (e.alpha !== null && e.beta !== null && e.gamma !== null) {
+      gotRelativeOrientation = true;
+      handleOrientation(e);
+    }
+  });
+  window.addEventListener('deviceorientationabsolute', (e) => {
+    if (!gotRelativeOrientation) handleOrientation(e);
   });
 }
 
 function pauseGame() {
   if (mode !== 'playing') return;
   mode = 'paused';
+  sound.pauseMusic();
   input.firing = false;
   input.swimming = false;
   input.moveX = 0;
@@ -1798,10 +1839,12 @@ function resumeGame() {
   resetGyroFilter();
   lastTime = 0;
   mode = 'playing';
+  sound.resumeMusic();
 }
 
 function returnToMenu() {
   mode = 'menu';
+  sound.stopMusic();
   hudEl.classList.add('hidden');
   touchUiEl.classList.add('hidden');
   crosshairEl.classList.add('hidden');

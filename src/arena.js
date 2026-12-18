@@ -917,27 +917,47 @@ export function createArena(scene) {
     }
   }
 
+  function isPointOnRamp(x, z) {
+    for (const r of ramps) {
+      if (x >= r.minX - 0.6 && x <= r.maxX + 0.6 && z >= r.minZ - 0.2 && z <= r.maxZ + 0.2) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function pushOutBox(entity, radius, minX, maxX, minZ, maxZ) {
+    const cx = Math.max(minX, Math.min(maxX, entity.x));
+    const cz = Math.max(minZ, Math.min(maxZ, entity.z));
+    const dx = entity.x - cx;
+    const dz = entity.z - cz;
+    const distSq = dx * dx + dz * dz;
+    if (distSq < radius * radius) {
+      const dist = Math.sqrt(distSq);
+      if (dist > 0.0001) {
+        const push = radius - dist;
+        entity.x += (dx / dist) * push;
+        entity.z += (dz / dist) * push;
+      } else {
+        entity.x += radius;
+      }
+    }
+  }
+
   function resolveEntityCollision(entity, radius = 0.75) {
     entity.x = Math.max(-ARENA_HALF_X + radius, Math.min(ARENA_HALF_X - radius, entity.x));
     entity.z = Math.max(-ARENA_HALF_Z + radius, Math.min(ARENA_HALF_Z - radius, entity.z));
 
     for (const ob of obstacles) {
       if (entity.y >= ob.h - 0.2) continue;
-      const cx = Math.max(ob.minX, Math.min(ob.maxX, entity.x));
-      const cz = Math.max(ob.minZ, Math.min(ob.maxZ, entity.z));
-      const dx = entity.x - cx;
-      const dz = entity.z - cz;
-      const distSq = dx * dx + dz * dz;
-      if (distSq < radius * radius) {
-        const dist = Math.sqrt(distSq);
-        if (dist > 0.0001) {
-          const push = radius - dist;
-          entity.x += (dx / dist) * push;
-          entity.z += (dz / dist) * push;
-        } else {
-          entity.x += radius;
-        }
-      }
+      pushOutBox(entity, radius, ob.minX, ob.maxX, ob.minZ, ob.maxZ);
+    }
+
+    // Prevent characters from snapping up onto elevated decks through side walls (allow ramp entry!)
+    const onRamp = isPointOnRamp(entity.x, entity.z);
+    for (const dk of decks) {
+      if (onRamp || entity.y >= dk.h - 0.45) continue;
+      pushOutBox(entity, radius, dk.x - dk.w / 2, dk.x + dk.w / 2, dk.z - dk.d / 2, dk.z + dk.d / 2);
     }
   }
 

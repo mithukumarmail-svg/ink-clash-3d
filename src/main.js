@@ -49,52 +49,68 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPrefere
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x38bdf8);
-scene.fog = new THREE.Fog(0x7dd3fc, 80, 210);
+scene.fog = new THREE.Fog(0xbae6fd, 105, 250);
 
 const BASE_FOV = 40;
-const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 240);
+const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 260);
 
-// Bright Sunny Harbor Lighting
-const hemiLight = new THREE.HemisphereLight(0xf0f9ff, 0x64748b, 1.05);
+// Global Bounce + Golden Sun + Cool Sky Rim Lighting (3-point outdoor setup!)
+const ambientLight = new THREE.AmbientLight(0xffffff, 0.34);
+scene.add(ambientLight);
+
+const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x94a3b8, 1.32);
 scene.add(hemiLight);
 
-const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.35);
-dirLight.position.set(32, 54, 28);
+const dirLight = new THREE.DirectionalLight(0xfff5e4, 2.35);
+dirLight.position.set(42, 68, 32);
 dirLight.castShadow = true;
-dirLight.shadow.mapSize.set(1024, 1024);
+dirLight.shadow.mapSize.set(2048, 2048);
 dirLight.shadow.camera.near = 5;
-dirLight.shadow.camera.far = 140;
-dirLight.shadow.camera.left = -62;
-dirLight.shadow.camera.right = 62;
-dirLight.shadow.camera.top = 62;
-dirLight.shadow.camera.bottom = -62;
+dirLight.shadow.camera.far = 165;
+dirLight.shadow.camera.left = -64;
+dirLight.shadow.camera.right = 64;
+dirLight.shadow.camera.top = 64;
+dirLight.shadow.camera.bottom = -64;
+dirLight.shadow.bias = -0.0004;
+dirLight.shadow.normalBias = 0.04;
 scene.add(dirLight);
+
+const rimLight = new THREE.DirectionalLight(0xbae6fd, 0.88);
+rimLight.position.set(-45, 32, -38);
+scene.add(rimLight);
 
 const arena = createArena(scene);
 setCharacterScene(scene);
 const obstacleMeshes = arena.obstacles.map((o) => o.mesh);
 
-// Shared glossy liquid materials for 60fps paint streams
+// Shared thick glossy 3D liquid paint materials (wet clearcoat sheen!)
 const paintBlobMats = {
-  1: new THREE.MeshStandardMaterial({
+  1: new THREE.MeshPhysicalMaterial({
     color: TEAM_COLORS[1].hex,
     emissive: TEAM_COLORS[1].hex,
-    emissiveIntensity: 0.28,
-    roughness: 0.12,
-    metalness: 0.05,
+    emissiveIntensity: 0.22,
+    roughness: 0.05,
+    metalness: 0.04,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.05,
   }),
-  2: new THREE.MeshStandardMaterial({
+  2: new THREE.MeshPhysicalMaterial({
     color: TEAM_COLORS[2].hex,
     emissive: TEAM_COLORS[2].hex,
-    emissiveIntensity: 0.28,
-    roughness: 0.12,
-    metalness: 0.05,
+    emissiveIntensity: 0.22,
+    roughness: 0.05,
+    metalness: 0.04,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.05,
   }),
 };
-const paintBlobGeo = new THREE.SphereGeometry(1, 8, 8);
+const paintBlobGeo = new THREE.SphereGeometry(1, 10, 10);
 
 // 3D Aim Reticle & Guide Line (shows exact landing spot)
 const aimReticle = new THREE.Mesh(
@@ -160,6 +176,7 @@ let camYaw = 0; // 0 = facing +X toward center
 let camPitch = -0.14;
 let camRecoilPitch = 0;
 let camShake = 0;
+let camKickBack = 0;
 let camFovOffset = 0;
 let swimCamBlend = 0;
 let gyroEnabled = true;
@@ -195,7 +212,7 @@ document.querySelectorAll('.weapon-card').forEach((card) => {
   });
 });
 
-const MAX_HP = 160;
+const MAX_HP = 180;
 
 function spawnCharacter(team, isHuman, weaponId, index, isBoss = false) {
   const spawnX = isHuman ? -40 : (team === 1 ? -44 : 44);
@@ -206,7 +223,7 @@ function spawnCharacter(team, isHuman, weaponId, index, isBoss = false) {
   if (isBoss) {
     meshes.group.scale.set(1.32, 1.32, 1.32);
   }
-  const maxHp = isBoss ? 240 : MAX_HP;
+  const maxHp = isHuman ? MAX_HP : (isBoss ? 190 : (team === 2 ? 120 : 140));
   return {
     team,
     isHuman,
@@ -291,8 +308,10 @@ function startMatch() {
   camPitch = -0.14;
   camRecoilPitch = 0;
   camShake = 0;
+  camKickBack = 0;
   camFovOffset = 0;
   swimCamBlend = 0;
+  resetGyroFilter();
   camera.position.set(humanPlayer.x - 6.2, 3.0, humanPlayer.z + 0.85);
   camera.lookAt(humanPlayer.x + 10, 1.45, humanPlayer.z);
   mode = 'playing';
@@ -314,10 +333,10 @@ function startMatch() {
 }
 
 function getWaveConfig() {
-  if (currentWave === 1) return { botSpeed: 7.6, fireMult: 1.55, spread: 0.2, bombProb: 0.12 };
-  if (currentWave === 2) return { botSpeed: 8.8, fireMult: 1.3, spread: 0.13, bombProb: 0.22 };
-  if (currentWave === 3) return { botSpeed: 9.8, fireMult: 1.12, spread: 0.09, bombProb: 0.3 };
-  return { botSpeed: 10.8, fireMult: 0.95, spread: 0.06, bombProb: 0.4 };
+  if (currentWave === 1) return { botSpeed: 5.4, fireMult: 2.35, spread: 0.25, bombProb: 0.06, dodgeChance: 0.08 };
+  if (currentWave === 2) return { botSpeed: 6.0, fireMult: 1.95, spread: 0.2, bombProb: 0.11, dodgeChance: 0.16 };
+  if (currentWave === 3) return { botSpeed: 6.6, fireMult: 1.65, spread: 0.16, bombProb: 0.16, dodgeChance: 0.25 };
+  return { botSpeed: 7.2, fireMult: 1.4, spread: 0.13, bombProb: 0.22, dodgeChance: 0.35 };
 }
 
 function triggerWaveEscalation(newWave) {
@@ -347,10 +366,11 @@ function fireWeapon(actor) {
 
   if (actor.isHuman) {
     sound.shoot();
-    // Firing camera recoil, micro-shake & FOV punch!
-    camRecoilPitch = Math.min(0.065, camRecoilPitch + (w.id === 'jet' ? 0.032 : 0.015));
-    camShake = Math.min(0.26, camShake + (w.id === 'blaster' ? 0.11 : 0.18));
-    camFovOffset = Math.min(4.0, camFovOffset + (w.id === 'blaster' ? 1.4 : 2.5));
+    // Clean tactile camera kickback & subtle harmonic pop (never jitters aiming!)
+    camKickBack = Math.min(0.18, camKickBack + (w.id === 'jet' ? 0.12 : w.id === 'spreader' ? 0.09 : 0.055));
+    camRecoilPitch = Math.min(0.018, camRecoilPitch + (w.id === 'jet' ? 0.012 : 0.005));
+    camShake = Math.min(0.055, camShake + (w.id === 'jet' ? 0.045 : w.id === 'spreader' ? 0.032 : 0.018));
+    camFovOffset = Math.min(2.4, camFovOffset + (w.id === 'blaster' ? 0.7 : 1.5));
   }
 
   const startX = actor.x + actor.aimX * 0.65;
@@ -485,22 +505,40 @@ function triggerSpecial(actor) {
   }
 }
 
+const splashMatCache = new Map();
+function getSplashMat(colorHex) {
+  let mat = splashMatCache.get(colorHex);
+  if (!mat) {
+    mat = new THREE.MeshPhysicalMaterial({
+      color: colorHex,
+      emissive: colorHex,
+      emissiveIntensity: 0.25,
+      roughness: 0.06,
+      metalness: 0.04,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.05,
+    });
+    splashMatCache.set(colorHex, mat);
+  }
+  return mat;
+}
+
 function spawnSplash(x, y, z, colorHex, count = 6) {
+  const mat = getSplashMat(colorHex);
   for (let i = 0; i < count; i++) {
-    const mesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.16, 6, 6),
-      new THREE.MeshBasicMaterial({ color: colorHex })
-    );
+    const mesh = new THREE.Mesh(paintBlobGeo, mat);
+    const s = 0.14 + Math.random() * 0.12;
+    mesh.scale.set(s, s * 1.15, s * 1.35);
     mesh.position.set(x, y, z);
     scene.add(mesh);
     const a = Math.random() * Math.PI * 2;
-    const sp = 2 + Math.random() * 5;
+    const sp = 2.2 + Math.random() * 5.2;
     splashParticles.push({
       mesh,
       vx: Math.cos(a) * sp,
-      vy: 3 + Math.random() * 4,
+      vy: 3.2 + Math.random() * 4.4,
       vz: Math.sin(a) * sp,
-      life: 0.35,
+      life: 0.36,
     });
   }
 }
@@ -594,13 +632,13 @@ function updateBotAI(bot, dt) {
   }
   const waveCfg = getWaveConfig();
 
-  // 1. Find best enemy (Green bots prioritize hunting humanPlayer, respecting cover/LOS!)
+  // 1. Find best enemy (Green bots focus within 36m instead of rushing whole arena)
   let targetEnemy = null;
-  let bestDist = bot.team === 2 ? 52 : 24;
+  let bestDist = bot.team === 2 ? 36 : 28;
 
   if (bot.team === 2 && humanPlayer && humanPlayer.respawnTimer <= 0) {
     const distToHuman = Math.hypot(humanPlayer.x - bot.x, humanPlayer.z - bot.z);
-    if (distToHuman < 52) {
+    if (distToHuman < 36) {
       targetEnemy = humanPlayer;
       bestDist = distToHuman;
     }
@@ -670,38 +708,36 @@ function updateBotAI(bot, dt) {
   moveDx /= moveLen;
   moveDz /= moveLen;
 
-  // 3. Circle-Strafe in combat
-  if (!lowHp && targetEnemy && bestDist < 19) {
+  // 3. Gentle circle-strafe in combat
+  if (!lowHp && targetEnemy && bestDist < 18) {
     const ex = targetEnemy.x - bot.x;
     const ez = targetEnemy.z - bot.z;
     const el = Math.hypot(ex, ez) || 1;
     const strafeX = (-ez / el) * bot.strafeDir;
     const strafeZ = (ex / el) * bot.strafeDir;
-    moveDx = moveDx * 0.45 + strafeX * 0.75;
-    moveDz = moveDz * 0.45 + strafeZ * 0.75;
+    moveDx = moveDx * 0.6 + strafeX * 0.42;
+    moveDz = moveDz * 0.6 + strafeZ * 0.42;
   }
 
-  // 4. Bullet Dodging! Detect incoming enemy paint bullets & sidestep!
+  // 4. Fair bullet dodging (scaled by wave difficulty so player shots land reliably)
   let dodgeX = 0;
   let dodgeZ = 0;
-  for (const pr of projectiles) {
-    if (pr.team === bot.team) continue;
-    const rx = bot.x - pr.x;
-    const rz = bot.z - pr.z;
-    const dist = Math.hypot(rx, rz);
-    if (dist > 9) continue;
-    const dot = rx * pr.vx + rz * pr.vz;
-    if (dot > 0) {
-      // Bullet heading toward bot -> sidestep perpendicular to bullet velocity
-      const vLen = Math.hypot(pr.vx, pr.vz) || 1;
-      const perpX = -pr.vz / vLen;
-      const perpZ = pr.vx / vLen;
-      const side = (rx * perpX + rz * perpZ) >= 0 ? 1 : -1;
-      dodgeX += perpX * side * 1.4;
-      dodgeZ += perpZ * side * 1.4;
-      if (bot.grounded && Math.random() < 0.04) {
-        bot.vy = 9.0;
-        bot.grounded = false;
+  if (Math.random() < waveCfg.dodgeChance) {
+    for (const pr of projectiles) {
+      if (pr.team === bot.team) continue;
+      const rx = bot.x - pr.x;
+      const rz = bot.z - pr.z;
+      const dist = Math.hypot(rx, rz);
+      if (dist > 5.5) continue;
+      const dot = rx * pr.vx + rz * pr.vz;
+      if (dot > 0) {
+        const vLen = Math.hypot(pr.vx, pr.vz) || 1;
+        const perpX = -pr.vz / vLen;
+        const perpZ = pr.vx / vLen;
+        const side = (rx * perpX + rz * perpZ) >= 0 ? 1 : -1;
+        dodgeX += perpX * side * 0.75;
+        dodgeZ += perpZ * side * 0.75;
+        break;
       }
     }
   }
@@ -852,22 +888,22 @@ function update(dt) {
     // Ink surface effects
     const inkUnder = arena.getInkAt(p.x, p.z);
     const waveCfg = getWaveConfig();
-    let speed = p.isHuman ? 8.8 : (p.team === 2 ? waveCfg.botSpeed : 8.2);
+    let speed = p.isHuman ? 9.2 : (p.team === 2 ? waveCfg.botSpeed : 7.4);
     let takingInkDamage = false;
     if (p.swimming && inkUnder === p.team) {
-      speed = 15.2;
-      p.ink = Math.min(100, p.ink + 45 * dt);
-      p.hp = Math.min(p.maxHp, p.hp + 26 * dt);
+      speed = p.isHuman ? 15.5 : 11.2;
+      p.ink = Math.min(100, p.ink + 48 * dt);
+      p.hp = Math.min(p.maxHp, p.hp + 30 * dt);
       if (Math.hypot(mx, mz) > 0.2 && Math.random() < 0.35) {
         spawnSplash(p.x, 0.22, p.z, TEAM_COLORS[p.team].hex, 1);
         if (p.isHuman && Math.random() < 0.25) sound.swim();
       }
     } else {
-      p.ink = Math.min(100, p.ink + 8 * dt);
+      p.ink = Math.min(100, p.ink + 10 * dt);
       if (inkUnder !== 0 && inkUnder !== p.team) {
-        speed = 4.6;
+        speed = 5.0;
         takingInkDamage = true;
-        p.hp -= 24 * dt;
+        p.hp -= 15 * dt;
         if (p.isHuman) {
           hurtSoundCooldown -= dt;
           if (hurtSoundCooldown <= 0) {
@@ -1077,7 +1113,7 @@ function update(dt) {
       for (const p of players) {
         if (p.team !== b.team && p.respawnTimer <= 0) {
           const d = Math.hypot(p.x - b.x, p.z - b.z);
-          if (d < 4.8) damageActor(p, 48 * (1 - d / 5.2), b.owner);
+          if (d < 4.6) damageActor(p, (b.owner && b.owner.isHuman ? 48 : 34) * (1 - d / 5.0), b.owner);
         }
       }
       scene.remove(b.mesh);
@@ -1099,13 +1135,14 @@ function update(dt) {
     }
   }
 
-  // 3rd-Person Over-the-Shoulder Camera with Swim-Form Zoom-Out, Firing Recoil & Shake
+  // 3rd-Person Over-the-Shoulder Camera with Swim-Form Zoom-Out, Smooth Kickback & Zero-Jitter Aim
   const isHumanSwimming = humanPlayer.swimming && arena.getInkAt(humanPlayer.x, humanPlayer.z) === humanPlayer.team;
   swimCamBlend += ((isHumanSwimming ? 1 : 0) - swimCamBlend) * Math.min(1, dt * 6.5);
 
-  camRecoilPitch = Math.max(0, camRecoilPitch - dt * 0.14);
-  camShake = Math.max(0, camShake - dt * 1.4);
-  camFovOffset = Math.max(0, camFovOffset - dt * 16);
+  camRecoilPitch = Math.max(0, camRecoilPitch - dt * 0.12);
+  camKickBack = Math.max(0, camKickBack - dt * 1.45);
+  camShake = Math.max(0, camShake - dt * 1.9);
+  camFovOffset = Math.max(0, camFovOffset - dt * 18);
 
   const effectiveFov = BASE_FOV + swimCamBlend * 11 + camFovOffset;
   if (Math.abs(camera.fov - effectiveFov) > 0.05) {
@@ -1113,7 +1150,7 @@ function update(dt) {
     camera.updateProjectionMatrix();
   }
 
-  const effPitch = Math.max(-0.68, Math.min(0.42, camPitch + camRecoilPitch));
+  const effPitch = Math.max(-0.68, Math.min(0.42, camPitch));
   const fx = Math.cos(camYaw);
   const fz = Math.sin(camYaw);
   const rx = -Math.sin(camYaw);
@@ -1127,7 +1164,7 @@ function update(dt) {
   const targetCamZ = Math.max(-ARENA_HALF + 0.6, Math.min(ARENA_HALF - 0.6, humanPlayer.z - fz * camDist + rz * shoulderOffset));
   const targetCamY = Math.max(1.2, humanPlayer.y + camHeight);
 
-  // Move camera cleanly FIRST (without random shake) so raycast aiming never jitters!
+  // Move camera cleanly FIRST (without recoil/kick/shake) so raycast aiming never jitters or drifts!
   camera.position.x += (targetCamX - camera.position.x) * Math.min(1, dt * 24);
   camera.position.y += (targetCamY - camera.position.y) * Math.min(1, dt * 24);
   camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, dt * 24);
@@ -1213,13 +1250,14 @@ function update(dt) {
     aimLine.visible = false;
   }
 
-  // Apply firing/hit camera shake AFTER aim raycast so aiming stays rock-steady!
-  if (camShake > 0.002) {
-    const shakeX = (Math.random() - 0.5) * camShake;
-    const shakeY = (Math.random() - 0.5) * camShake;
-    camera.position.x += shakeX;
-    camera.position.y += shakeY;
-    camera.lookAt(lookX + shakeX * 0.5, lookY + shakeY * 0.5, lookZ);
+  // Apply smooth damped harmonic firing kickback/shake AFTER aim raycast (never erratic jitter!)
+  if (camKickBack > 0.002 || camRecoilPitch > 0.001 || camShake > 0.002) {
+    const swayH = Math.sin(envTime * 48) * camShake * 0.45;
+    const swayV = Math.cos(envTime * 64) * camShake * 0.35;
+    camera.position.x += rx * swayH - fx * camKickBack;
+    camera.position.y += swayV + camKickBack * 0.16;
+    camera.position.z += rz * swayH - fz * camKickBack;
+    camera.lookAt(lookX + rx * swayH * 0.25, lookY + swayV * 0.25 + camRecoilPitch * 8.0, lookZ + rz * swayH * 0.25);
   }
 
   territorySyncTimer += dt;
@@ -1524,16 +1562,25 @@ btnRewardAd.addEventListener('click', async () => {
   }
 });
 
-// 3D Quaternion Gyroscope Aiming (works smoothly in all directions: left/right AND up/down!)
+// 3D Quaternion Gyroscope Aiming with Hysteresis Deadband (zero shake when phone is stationary!)
 let gyroListenerBound = false;
-let prevPhoneYaw = null;
-let prevPhonePitch = null;
+let smoothPhoneYaw = null;
+let smoothPhonePitch = null;
+let anchorPhoneYaw = null;
+let anchorPhonePitch = null;
 const gyroZee = new THREE.Vector3(0, 0, 1);
 const gyroEuler = new THREE.Euler();
 const gyroQ0 = new THREE.Quaternion();
 const gyroQ1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // -PI/2 around X
 const gyroQuat = new THREE.Quaternion();
 const gyroDir = new THREE.Vector3();
+
+function resetGyroFilter() {
+  smoothPhoneYaw = null;
+  smoothPhonePitch = null;
+  anchorPhoneYaw = null;
+  anchorPhonePitch = null;
+}
 
 btnGyro.classList.toggle('active', gyroEnabled);
 
@@ -1550,8 +1597,7 @@ async function initGyroSensors() {
 
   window.addEventListener('deviceorientation', (e) => {
     if (!gyroEnabled || mode !== 'playing' || e.alpha === null || e.beta === null || e.gamma === null) {
-      prevPhoneYaw = null;
-      prevPhonePitch = null;
+      resetGyroFilter();
       return;
     }
 
@@ -1568,35 +1614,56 @@ async function initGyroSensors() {
     gyroQuat.multiply(gyroQ0.setFromAxisAngle(gyroZee, -screenAngle));
 
     gyroDir.set(0, 0, -1).applyQuaternion(gyroQuat);
-    const phoneYaw = Math.atan2(gyroDir.x, -gyroDir.z);
-    const phonePitch = Math.asin(Math.max(-0.98, Math.min(0.98, gyroDir.y)));
+    const rawYaw = Math.atan2(gyroDir.x, -gyroDir.z);
+    const rawPitch = Math.asin(Math.max(-0.98, Math.min(0.98, gyroDir.y)));
 
-    if (prevPhoneYaw === null) {
-      prevPhoneYaw = phoneYaw;
-      prevPhonePitch = phonePitch;
+    if (smoothPhoneYaw === null) {
+      smoothPhoneYaw = rawYaw;
+      smoothPhonePitch = rawPitch;
+      anchorPhoneYaw = rawYaw;
+      anchorPhonePitch = rawPitch;
       return;
     }
 
-    let dYaw = phoneYaw - prevPhoneYaw;
-    if (dYaw > Math.PI) dYaw -= Math.PI * 2;
-    if (dYaw < -Math.PI) dYaw += Math.PI * 2;
-    const dPitch = phonePitch - prevPhonePitch;
-
-    prevPhoneYaw = phoneYaw;
-    prevPhonePitch = phonePitch;
+    let stepYaw = rawYaw - smoothPhoneYaw;
+    if (stepYaw > Math.PI) stepYaw -= Math.PI * 2;
+    if (stepYaw < -Math.PI) stepYaw += Math.PI * 2;
+    const stepPitch = rawPitch - smoothPhonePitch;
 
     // Ignore orientation jumps > 25 deg in a single frame
-    if (Math.abs(dYaw) > 0.45 || Math.abs(dPitch) > 0.45) return;
-
-    const deadzone = 0.0008;
-    const yawSens = 0.95;
-    const pitchSens = 1.15;
-
-    if (Math.abs(dYaw) > deadzone) {
-      camYaw += dYaw * yawSens;
+    if (Math.abs(stepYaw) > 0.45 || Math.abs(stepPitch) > 0.45) {
+      resetGyroFilter();
+      return;
     }
-    if (Math.abs(dPitch) > deadzone) {
-      camPitch = Math.max(-0.68, Math.min(0.42, camPitch + dPitch * pitchSens));
+
+    // Low-pass filter sensor noise before comparing against stationary deadband
+    const filterAlpha = 0.34;
+    smoothPhoneYaw += stepYaw * filterAlpha;
+    if (smoothPhoneYaw > Math.PI) smoothPhoneYaw -= Math.PI * 2;
+    if (smoothPhoneYaw < -Math.PI) smoothPhoneYaw += Math.PI * 2;
+    smoothPhonePitch += stepPitch * filterAlpha;
+
+    let diffYaw = smoothPhoneYaw - anchorPhoneYaw;
+    if (diffYaw > Math.PI) diffYaw -= Math.PI * 2;
+    if (diffYaw < -Math.PI) diffYaw += Math.PI * 2;
+    const diffPitch = smoothPhonePitch - anchorPhonePitch;
+
+    // Stationary deadband cone (~0.32 deg) keeps camera 100% still when untouched!
+    const STILL_DEADBAND = 0.0055;
+    const yawSens = 1.05;
+    const pitchSens = 1.25;
+
+    if (Math.abs(diffYaw) > STILL_DEADBAND) {
+      const moveYaw = diffYaw - Math.sign(diffYaw) * STILL_DEADBAND;
+      camYaw += moveYaw * yawSens;
+      anchorPhoneYaw += moveYaw;
+      if (anchorPhoneYaw > Math.PI) anchorPhoneYaw -= Math.PI * 2;
+      if (anchorPhoneYaw < -Math.PI) anchorPhoneYaw += Math.PI * 2;
+    }
+    if (Math.abs(diffPitch) > STILL_DEADBAND) {
+      const movePitch = diffPitch - Math.sign(diffPitch) * STILL_DEADBAND;
+      camPitch = Math.max(-0.68, Math.min(0.42, camPitch + movePitch * pitchSens));
+      anchorPhonePitch += movePitch;
     }
   });
 }
@@ -1605,6 +1672,7 @@ btnGyro.addEventListener('click', async () => {
   sound.unlock();
   gyroEnabled = !gyroEnabled;
   btnGyro.classList.toggle('active', gyroEnabled);
+  resetGyroFilter();
   if (gyroEnabled) await initGyroSensors();
 });
 

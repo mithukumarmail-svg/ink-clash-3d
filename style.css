@@ -77,6 +77,12 @@ html, body {
   cursor: pointer;
 }
 
+.icon-btn.active {
+  border-color: #38bdf8;
+  background: rgba(14, 165, 233, 0.45);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.5);
+}
+
 /* Turf War Bar */
 .turf-bar-wrap {
   flex: 1;

@@ -1,6 +1,6 @@
 import * as THREE from './lib/three.module.min.js';
 import { ads } from './ads.js';
-import { ARENA_HALF, TEAM_COLORS, createArena } from './arena.js';
+import { ARENA_HALF_X, ARENA_HALF_Z, TEAM_COLORS, createArena } from './arena.js';
 import { sound } from './audio.js';
 import { createStylizedCharacter, setCharacterScene } from './characters.js';
 import { WEAPONS } from './weapons.js';
@@ -272,8 +272,9 @@ const DIFFICULTY_PRESETS = {
 const MAX_HP = 180;
 
 function spawnCharacter(team, isHuman, weaponId, index, isBoss = false) {
-  const spawnX = isHuman ? -40 : (team === 1 ? -44 : 44);
-  const spawnZ = isHuman ? 0 : (index - 1.5) * 4.5;
+  const spawnX = isHuman ? -43.5 : (team === 1 ? -44 : 44);
+  const spawnZ = isHuman ? 0 : (index - 1.5) * 4.2;
+  const spawnY = 0.85;
   const enemyChar = selectedChar === 'duck' ? 'croc' : 'duck';
   const species = team === 1 ? selectedChar : enemyChar;
   const meshes = createStylizedCharacter(species, team, isHuman, isBoss);
@@ -288,7 +289,7 @@ function spawnCharacter(team, isHuman, weaponId, index, isBoss = false) {
     isBoss,
     weapon: weaponId,
     x: spawnX,
-    y: 0,
+    y: spawnY,
     vy: 0,
     z: spawnZ,
     spawnX,
@@ -334,8 +335,8 @@ function startMatch() {
   arena.resetSplat();
 
   // Paint initial spawn zones
-  arena.splatInk(-44, 0, 7.0, 1);
-  arena.splatInk(44, 0, 7.0, 2);
+  arena.splatInk(-43.5, 0, 7.5, 1);
+  arena.splatInk(43.5, 0, 7.5, 2);
 
   const weaponList = ['blaster', 'spreader', 'jet'];
 
@@ -770,8 +771,8 @@ function updateBotAI(bot, dt) {
       bot.botTargetX = targetEnemy.x + Math.cos(flankAng) * idealDist;
       bot.botTargetZ = targetEnemy.z + Math.sin(flankAng) * idealDist;
     } else {
-      bot.botTargetX = (Math.random() - 0.5) * 76 + (bot.team === 1 ? 6 : -6);
-      bot.botTargetZ = (Math.random() - 0.5) * 76;
+      bot.botTargetX = (Math.random() - 0.5) * 68 + (bot.team === 1 ? 6 : -6);
+      bot.botTargetZ = (Math.random() - 0.5) * 46;
     }
   }
 
@@ -1126,10 +1127,10 @@ function update(dt) {
     const floorAtPr = arena.getFloorHeightAt(pr.x, pr.z);
     if (
       !hit &&
-      (pr.y <= floorAtPr + 0.1 || pr.life <= 0 || Math.abs(pr.x) >= ARENA_HALF || Math.abs(pr.z) >= ARENA_HALF)
+      (pr.y <= floorAtPr + 0.1 || pr.life <= 0 || Math.abs(pr.x) >= ARENA_HALF_X || Math.abs(pr.z) >= ARENA_HALF_Z)
     ) {
-      const clampX = Math.max(-ARENA_HALF + 0.4, Math.min(ARENA_HALF - 0.4, pr.x));
-      const clampZ = Math.max(-ARENA_HALF + 0.4, Math.min(ARENA_HALF - 0.4, pr.z));
+      const clampX = Math.max(-ARENA_HALF_X + 0.4, Math.min(ARENA_HALF_X - 0.4, pr.x));
+      const clampZ = Math.max(-ARENA_HALF_Z + 0.4, Math.min(ARENA_HALF_Z - 0.4, pr.z));
       arena.splatInk(clampX, clampZ, pr.paintRadius, pr.team);
       pr.owner.special = Math.min(100, pr.owner.special + 2.5);
       if (pr.owner.isHuman) sound.splash();
@@ -1161,12 +1162,12 @@ function update(dt) {
       b.vx *= -0.45;
       b.vz *= -0.45;
     }
-    if (Math.abs(b.x) >= ARENA_HALF - 0.5) {
-      b.x = Math.sign(b.x) * (ARENA_HALF - 0.5);
+    if (Math.abs(b.x) >= ARENA_HALF_X - 0.5) {
+      b.x = Math.sign(b.x) * (ARENA_HALF_X - 0.5);
       b.vx *= -0.5;
     }
-    if (Math.abs(b.z) >= ARENA_HALF - 0.5) {
-      b.z = Math.sign(b.z) * (ARENA_HALF - 0.5);
+    if (Math.abs(b.z) >= ARENA_HALF_Z - 0.5) {
+      b.z = Math.sign(b.z) * (ARENA_HALF_Z - 0.5);
       b.vz *= -0.5;
     }
 
@@ -1233,8 +1234,8 @@ function update(dt) {
   const shoulderOffset = 0.85 * (1 - swimCamBlend * 0.45);
   const camHeight = 3.0 + swimCamBlend * 1.0 - Math.sin(effPitch) * 2.4;
 
-  const targetCamX = Math.max(-ARENA_HALF + 0.6, Math.min(ARENA_HALF - 0.6, humanPlayer.x - fx * camDist + rx * shoulderOffset));
-  const targetCamZ = Math.max(-ARENA_HALF + 0.6, Math.min(ARENA_HALF - 0.6, humanPlayer.z - fz * camDist + rz * shoulderOffset));
+  const targetCamX = Math.max(-ARENA_HALF_X - 3.5, Math.min(ARENA_HALF_X + 3.5, humanPlayer.x - fx * camDist + rx * shoulderOffset));
+  const targetCamZ = Math.max(-ARENA_HALF_Z - 3.5, Math.min(ARENA_HALF_Z + 3.5, humanPlayer.z - fz * camDist + rz * shoulderOffset));
   const targetCamY = Math.max(1.2, humanPlayer.y + camHeight);
 
   // Move camera cleanly FIRST (without recoil/kick/shake) so raycast aiming never jitters or drifts!
@@ -1306,8 +1307,8 @@ function update(dt) {
           );
         }
       }
-      aimTargetPt.x = Math.max(-ARENA_HALF + 0.5, Math.min(ARENA_HALF - 0.5, aimTargetPt.x));
-      aimTargetPt.z = Math.max(-ARENA_HALF + 0.5, Math.min(ARENA_HALF - 0.5, aimTargetPt.z));
+      aimTargetPt.x = Math.max(-ARENA_HALF_X + 0.5, Math.min(ARENA_HALF_X - 0.5, aimTargetPt.x));
+      aimTargetPt.z = Math.max(-ARENA_HALF_Z + 0.5, Math.min(ARENA_HALF_Z - 0.5, aimTargetPt.z));
       aimReticle.position.set(aimTargetPt.x, Math.max(0.08, aimTargetPt.y), aimTargetPt.z);
       aimReticle.visible = true;
     }
@@ -1461,7 +1462,7 @@ function bindJoystick(zoneEl, knobEl, onMove, onRelease) {
     e.preventDefault();
     sound.unlock();
     activeId = e.pointerId;
-    zoneEl.setPointerCapture(e.pointerId);
+    try { zoneEl.setPointerCapture(e.pointerId); } catch {}
     handleMove(e);
   });
 
@@ -1518,7 +1519,7 @@ btnFire.addEventListener('pointerdown', (e) => {
   firePointerId = e.pointerId;
   fireLastX = e.clientX;
   fireLastY = e.clientY;
-  btnFire.setPointerCapture(e.pointerId);
+  try { btnFire.setPointerCapture(e.pointerId); } catch {}
   btnFire.classList.add('active');
   input.firing = true;
 });

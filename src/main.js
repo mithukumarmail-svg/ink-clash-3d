@@ -57,11 +57,11 @@ renderer.toneMappingExposure = 1.15;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x38bdf8);
-scene.fog = new THREE.Fog(0xbae6fd, 105, 250);
+scene.background = new THREE.Color(0xbae6fd);
+scene.fog = new THREE.Fog(0xbae6fd, 115, 290);
 
 const BASE_FOV = 40;
-const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 260);
+const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 420);
 
 // Global Bounce + Golden Sun + Cool Sky Rim Lighting (3-point outdoor setup!)
 const ambientLight = new THREE.AmbientLight(0xffffff, 0.34);
@@ -172,6 +172,27 @@ function saveSettings() {
   } catch {}
 }
 
+function vibrate(pattern) {
+  try {
+    if (navigator && typeof navigator.vibrate === 'function') navigator.vibrate(pattern);
+  } catch {}
+}
+
+let countdownTimer = 0;
+let lastCountdownInt = 0;
+let dmgDirTimer = 0;
+let prevSpecialReady = false;
+const countdownOverlayEl = document.getElementById('countdown-overlay');
+const countdownNumEl = document.getElementById('countdown-num');
+const dmgDirWrapEl = document.getElementById('dmg-dir-wrap');
+const dmgDirEls = {
+  top: document.getElementById('dmg-top'),
+  bottom: document.getElementById('dmg-bottom'),
+  left: document.getElementById('dmg-left'),
+  right: document.getElementById('dmg-right'),
+};
+const respawnKillerEl = document.getElementById('respawn-killer');
+
 function applyGraphicsQuality() {
   const dpr = window.devicePixelRatio || 1;
   if (settings.graphics === 'low') {
@@ -179,11 +200,11 @@ function applyGraphicsQuality() {
     renderer.shadowMap.enabled = false;
     dirLight.castShadow = false;
   } else if (settings.graphics === 'medium') {
-    renderer.setPixelRatio(Math.min(dpr, 1.5));
+    renderer.setPixelRatio(Math.min(dpr, 1.25));
     renderer.shadowMap.enabled = true;
     dirLight.castShadow = true;
   } else {
-    renderer.setPixelRatio(Math.min(dpr, 2));
+    renderer.setPixelRatio(Math.min(dpr, 1.75));
     renderer.shadowMap.enabled = true;
     dirLight.castShadow = true;
   }
@@ -265,12 +286,12 @@ document.querySelectorAll('.diff-card').forEach((card) => {
 });
 
 const DIFFICULTY_PRESETS = {
-  easy: { speedMult: 0.82, fireMultScale: 1.25, spreadAdd: 0.08, bombMult: 0.6, dodgeMult: 0.4, botHp: 100, bossHp: 155 },
-  medium: { speedMult: 1.0, fireMultScale: 1.0, spreadAdd: 0.0, bombMult: 1.0, dodgeMult: 1.0, botHp: 120, bossHp: 190 },
-  hard: { speedMult: 1.18, fireMultScale: 0.82, spreadAdd: -0.04, bombMult: 1.4, dodgeMult: 1.5, botHp: 145, bossHp: 230 },
+  easy: { speedMult: 0.82, fireMultScale: 1.25, spreadAdd: 0.08, bombMult: 0.6, dodgeMult: 0.4, botHp: 65, bossHp: 95 },
+  medium: { speedMult: 1.0, fireMultScale: 1.0, spreadAdd: 0.0, bombMult: 1.0, dodgeMult: 1.0, botHp: 75, bossHp: 115 },
+  hard: { speedMult: 1.18, fireMultScale: 0.82, spreadAdd: -0.04, bombMult: 1.4, dodgeMult: 1.5, botHp: 90, bossHp: 140 },
 };
 
-const MAX_HP = 180;
+const MAX_HP = 100;
 
 function spawnCharacter(team, isHuman, weaponId, index, isBoss = false) {
   const spawnX = isHuman ? -43.5 : (team === 1 ? -44 : 44);
@@ -283,7 +304,7 @@ function spawnCharacter(team, isHuman, weaponId, index, isBoss = false) {
     meshes.group.scale.set(1.32, 1.32, 1.32);
   }
   const dp = DIFFICULTY_PRESETS[selectedDifficulty] || DIFFICULTY_PRESETS.medium;
-  const maxHp = isHuman ? MAX_HP : (isBoss ? dp.bossHp : (team === 2 ? dp.botHp : 140));
+  const maxHp = isHuman ? MAX_HP : (isBoss ? dp.bossHp : (team === 2 ? dp.botHp : 85));
   return {
     team,
     isHuman,
@@ -372,10 +393,17 @@ function startMatch() {
   camFovOffset = 0;
   swimCamBlend = 0;
   prevHumanSwim = false;
+  prevSpecialReady = false;
+  dmgDirTimer = 0;
+  dmgDirWrapEl.classList.add('hidden');
+  countdownTimer = 2.8;
+  lastCountdownInt = 0;
+  countdownOverlayEl.classList.remove('hidden');
+  countdownNumEl.textContent = '3';
   resetGyroFilter();
   sound.startMusic();
-  camera.position.set(humanPlayer.x - 6.2, 3.0, humanPlayer.z + 0.85);
-  camera.lookAt(humanPlayer.x + 10, 1.45, humanPlayer.z);
+  camera.position.set(humanPlayer.x - 7.4, 4.4, humanPlayer.z + 1.05);
+  camera.lookAt(humanPlayer.x + 10, 1.55, humanPlayer.z);
   mode = 'playing';
   overlayEl.classList.add('hidden');
   hudEl.classList.remove('hidden');
@@ -597,8 +625,11 @@ function getSplashMat(colorHex) {
 }
 
 function spawnSplash(x, y, z, colorHex, count = 6) {
+  const maxParticles = settings.graphics === 'low' ? 24 : 48;
+  if (splashParticles.length >= maxParticles) return;
+  const n = Math.min(count, maxParticles - splashParticles.length);
   const mat = getSplashMat(colorHex);
-  for (let i = 0; i < count; i++) {
+  for (let i = 0; i < n; i++) {
     const mesh = new THREE.Mesh(paintBlobGeo, mat);
     const s = 0.14 + Math.random() * 0.12;
     mesh.scale.set(s, s * 1.15, s * 1.35);
@@ -616,9 +647,9 @@ function spawnSplash(x, y, z, colorHex, count = 6) {
   }
 }
 
-function addKillToast(text, team) {
+function addKillToast(text, team, isPlayerEvent = false) {
   const div = document.createElement('div');
-  div.className = 'kill-toast';
+  div.className = 'kill-toast' + (isPlayerEvent ? '' : ' bot-fade');
   div.style.borderLeftColor = TEAM_COLORS[team].css;
   div.textContent = text;
   killFeedEl.prepend(div);
@@ -627,7 +658,32 @@ function addKillToast(text, team) {
   }
   setTimeout(() => {
     if (div.parentNode) div.remove();
-  }, 3000);
+  }, isPlayerEvent ? 3200 : 1400);
+}
+
+function getRelativeDirection(fromX, fromZ, toX, toZ, yaw) {
+  const dx = toX - fromX;
+  const dz = toZ - fromZ;
+  if (Math.hypot(dx, dz) < 0.2) return { key: 'bottom', label: 'underfoot' };
+  const fx = Math.cos(yaw);
+  const fz = Math.sin(yaw);
+  const rx = -Math.sin(yaw);
+  const rz = Math.cos(yaw);
+  const fwd = dx * fx + dz * fz;
+  const right = dx * rx + dz * rz;
+  if (Math.abs(fwd) >= Math.abs(right)) {
+    return fwd >= 0 ? { key: 'top', label: 'from Front ⬆' } : { key: 'bottom', label: 'from Behind ⬇' };
+  }
+  return right >= 0 ? { key: 'right', label: 'from Right ➡' } : { key: 'left', label: 'from Left ⬅' };
+}
+
+function showDamageDirection(attacker) {
+  if (!humanPlayer || !attacker || attacker.x === undefined) return;
+  const dir = getRelativeDirection(humanPlayer.x, humanPlayer.z, attacker.x, attacker.z, camYaw);
+  Object.values(dmgDirEls).forEach((el) => el.classList.add('hidden'));
+  if (dmgDirEls[dir.key]) dmgDirEls[dir.key].classList.remove('hidden');
+  dmgDirWrapEl.classList.remove('hidden');
+  dmgDirTimer = 0.45;
 }
 
 function spawnDamagePopup(wx, wy, wz, text, isSplat = false) {
@@ -648,20 +704,24 @@ function spawnDamagePopup(wx, wy, wz, text, isSplat = false) {
 
 function damageActor(victim, amount, attacker) {
   if (victim.respawnTimer > 0) return;
-  victim.hp -= amount;
+  const scaledAmt = amount > 500 ? amount : amount * 0.62;
+  victim.hp -= scaledAmt;
   victim.hitFlashTimer = 0.08;
   if (victim.isHuman) {
     camShake = Math.max(camShake, 0.16);
+    vibrate(30);
+    if (attacker && attacker.x !== undefined) showDamageDirection(attacker);
   }
   if (attacker && attacker.isHuman) {
-    hitmarkerTimer = 0.16;
+    hitmarkerTimer = 0.18;
     hitmarkerEl.classList.remove('hidden');
     hitmarkerEl.style.animation = 'none';
     void hitmarkerEl.offsetWidth;
     hitmarkerEl.style.animation = '';
     sound.hit();
-    if (amount < 500) {
-      spawnDamagePopup(victim.x, victim.y + 2.1, victim.z, `-${Math.round(amount)}`);
+    vibrate(16);
+    if (scaledAmt < 500) {
+      spawnDamagePopup(victim.x, victim.y + 2.1, victim.z, `-${Math.round(scaledAmt)}`);
     }
   }
   if (victim.hp <= 0) {
@@ -670,10 +730,19 @@ function damageActor(victim, amount, attacker) {
     victim.group.visible = false;
     if (attacker && attacker.isHuman) {
       spawnDamagePopup(victim.x, victim.y + 2.4, victim.z, 'SPLAT!', true);
+      vibrate([25, 20, 45]);
     }
     if (victim.isHuman) {
       streakCount = 0;
       sound.playerOut();
+      vibrate([60, 30, 80]);
+      const killerName = attacker && attacker.team
+        ? (attacker.isBoss ? 'GREEN BOSS' : (attacker.x !== undefined ? `${TEAM_COLORS[attacker.team].name} Bot` : 'Enemy Ink'))
+        : 'Enemy Ink';
+      const dirInfo = attacker && attacker.x !== undefined
+        ? getRelativeDirection(victim.x, victim.z, attacker.x, attacker.z, camYaw).label
+        : 'underfoot';
+      if (respawnKillerEl) respawnKillerEl.textContent = `Splatted by ${killerName} (${dirInfo})`;
     } else if (attacker && attacker.isHuman) {
       sound.splat();
     }
@@ -688,14 +757,14 @@ function damageActor(victim, amount, attacker) {
       }
       if (attacker.isHuman) {
         streakCount += 1;
-        attacker.hp = Math.min(attacker.maxHp, attacker.hp + 25);
+        attacker.hp = Math.min(attacker.maxHp, attacker.hp + 18);
       }
       const who = attacker.isHuman ? 'You' : `${TEAM_COLORS[attacker.team].name} Bot`;
       const whom = victim.isHuman ? 'You' : (victim.isBoss ? 'GREEN BOSS' : `${TEAM_COLORS[victim.team].name} Bot`);
       const wTag = attacker.weapon && WEAPONS[attacker.weapon] ? ` [${WEAPONS[attacker.weapon].name}]` : '';
       const pts = victim.isBoss ? '+3' : '+1';
       const streakTag = attacker.isHuman && streakCount >= 2 ? ` 🔥${streakCount}x` : '';
-      addKillToast(`💥 ${who}${wTag} ➔ ${whom} (${pts})${streakTag}`, attacker.team);
+      addKillToast(`💥 ${who}${wTag} ➔ ${whom} (${pts})${streakTag}`, attacker.team, Boolean(attacker.isHuman || victim.isHuman));
       updateHUD();
       if (teamScore[1] >= SPLAT_TARGET || teamScore[2] >= SPLAT_TARGET) {
         endMatch();
@@ -859,6 +928,32 @@ function update(dt) {
   arena.updateEnvironment(envTime, dt);
   if (mode !== 'playing') return;
 
+  if (countdownTimer > 0) {
+    countdownTimer -= dt;
+    const step = countdownTimer > 0.55 ? Math.ceil(countdownTimer - 0.55) : 0;
+    if (step !== lastCountdownInt) {
+      lastCountdownInt = step;
+      if (step >= 1) {
+        countdownNumEl.textContent = `${step}`;
+        sound.countdown(false);
+      } else {
+        countdownNumEl.textContent = 'SPLASH!';
+        sound.countdown(true);
+        vibrate(40);
+      }
+    }
+    if (countdownTimer <= 0) {
+      countdownOverlayEl.classList.add('hidden');
+    }
+    arena.setCameraPos(camera.position.x, camera.position.y, camera.position.z);
+    updateFastHUD();
+    return;
+  }
+
+  if (dmgDirTimer > 0) {
+    dmgDirTimer -= dt;
+    if (dmgDirTimer <= 0) dmgDirWrapEl.classList.add('hidden');
+  }
   if (hitmarkerTimer > 0) {
     hitmarkerTimer -= dt;
     if (hitmarkerTimer <= 0) hitmarkerEl.classList.add('hidden');
@@ -892,7 +987,7 @@ function update(dt) {
       if (p.respawnTimer <= 0) {
         p.x = p.spawnX;
         p.z = p.spawnZ;
-        p.y = 0;
+        p.y = 0.85;
         p.vy = 0;
         p.hp = p.maxHp;
         p.ink = 100;
@@ -978,7 +1073,7 @@ function update(dt) {
     if (p.swimming && inkUnder === p.team) {
       speed = p.isHuman ? 15.5 : 11.2;
       p.ink = Math.min(100, p.ink + 48 * dt);
-      p.hp = Math.min(p.maxHp, p.hp + 30 * dt);
+      p.hp = Math.min(p.maxHp, p.hp + 18 * dt);
       if (Math.hypot(mx, mz) > 0.2 && Math.random() < 0.35) {
         spawnSplash(p.x, 0.22, p.z, TEAM_COLORS[p.team].hex, 1);
         if (p.isHuman && Math.random() < 0.25) sound.swim();
@@ -988,7 +1083,7 @@ function update(dt) {
       if (inkUnder !== 0 && inkUnder !== p.team) {
         speed = 5.0;
         takingInkDamage = true;
-        p.hp -= 15 * dt;
+        p.hp -= 10 * dt;
         if (p.isHuman) {
           hurtSoundCooldown -= dt;
           if (hurtSoundCooldown <= 0) {
@@ -1245,9 +1340,9 @@ function update(dt) {
   const rx = -Math.sin(camYaw);
   const rz = Math.cos(camYaw);
 
-  const camDist = 6.2 + swimCamBlend * 2.5;
-  const shoulderOffset = 0.85 * (1 - swimCamBlend * 0.45);
-  const camHeight = 3.0 + swimCamBlend * 1.0 - Math.sin(effPitch) * 2.4;
+  const camDist = 7.4 + swimCamBlend * 2.6;
+  const shoulderOffset = 1.05 * (1 - swimCamBlend * 0.4);
+  const camHeight = 3.55 + swimCamBlend * 1.0 - Math.sin(effPitch) * 2.4;
 
   let targetCamX = Math.max(-ARENA_HALF_X - 3.5, Math.min(ARENA_HALF_X + 3.5, humanPlayer.x - fx * camDist + rx * shoulderOffset));
   let targetCamZ = Math.max(-ARENA_HALF_Z - 3.5, Math.min(ARENA_HALF_Z + 3.5, humanPlayer.z - fz * camDist + rz * shoulderOffset));
@@ -1267,9 +1362,10 @@ function update(dt) {
   camera.position.x += (targetCamX - camera.position.x) * Math.min(1, dt * 24);
   camera.position.y += (targetCamY - camera.position.y) * Math.min(1, dt * 24);
   camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, dt * 24);
+  arena.setCameraPos(camera.position.x, camera.position.y, camera.position.z);
 
   const lookX = humanPlayer.x + fx * 12 + rx * 0.4;
-  const lookY = humanPlayer.y + 1.45 + Math.sin(effPitch) * 11.0;
+  const lookY = humanPlayer.y + 1.55 + Math.sin(effPitch) * 11.0;
   const lookZ = humanPlayer.z + fz * 12 + rz * 0.4;
   camera.lookAt(lookX, lookY, lookZ);
   camera.updateMatrixWorld();
@@ -1394,20 +1490,39 @@ function update(dt) {
 
 function updateFastHUD() {
   if (!humanPlayer) return;
+  const hpPct = Math.max(0, Math.min(100, Math.round(humanPlayer.hp)));
   const hpEl = document.getElementById('hud-hp');
-  if (hpEl) hpEl.textContent = `❤️ ${Math.max(0, Math.round(humanPlayer.hp))}`;
+  const hpFillEl = document.getElementById('hud-hp-fill');
+  if (hpEl) hpEl.textContent = `${hpPct}`;
+  if (hpFillEl) {
+    hpFillEl.style.width = `${hpPct}%`;
+    hpFillEl.style.background = hpPct > 50
+      ? 'linear-gradient(90deg, #22c55e, #4ade80)'
+      : hpPct > 25
+        ? 'linear-gradient(90deg, #f59e0b, #fbbf24)'
+        : 'linear-gradient(90deg, #dc2626, #f87171)';
+  }
   const inkPct = Math.round(humanPlayer.ink);
   hudInk.textContent = `💧 ${inkPct}%`;
   crosshairInkFill.style.height = `${inkPct}%`;
   hudSplats.textContent = `💥 ${humanPlayer.splats}`;
   const sp = Math.round(humanPlayer.special);
-  specPctEl.textContent = sp >= 100 ? 'READY' : `${sp}%`;
-  btnSpecial.disabled = sp < 100;
+  const isReady = sp >= 100;
+  if (isReady && !prevSpecialReady && mode === 'playing') {
+    sound.specialReady();
+    vibrate([30, 20, 50]);
+    waveBanner.textContent = '⚡ SPECIAL READY! TAP ⚡ TO UNLEASH!';
+    waveBanner.classList.remove('hidden');
+    waveBannerTimer = 2.0;
+  }
+  prevSpecialReady = isReady;
+  specPctEl.textContent = isReady ? 'READY' : `${sp}%`;
+  btnSpecial.disabled = !isReady;
 
   const mins = Math.floor(matchTimer / 60);
   const secs = Math.floor(matchTimer % 60).toString().padStart(2, '0');
   hudTimer.textContent = `${mins}:${secs}`;
-  if (hudDiff) hudDiff.textContent = currentWave === 4 ? '🔥 BOSS WAVE' : `🔥 Wave ${currentWave}`;
+  if (hudDiff) hudDiff.textContent = currentWave === 4 ? 'BOSS' : `W${currentWave}`;
 }
 
 function getCombinedTeamScores() {
@@ -1456,7 +1571,18 @@ function endMatch() {
   document.getElementById('end-orange').textContent = `${sc.p2Splats}`;
   document.getElementById('end-blue-paint').textContent = `${sc.pinkPct}% (+${sc.p1PaintPts})`;
   document.getElementById('end-orange-paint').textContent = `${sc.greenPct}% (+${sc.p2PaintPts})`;
+  const rewardCoins = (humanPlayer ? humanPlayer.splats * 4 : 0) + Math.round(sc.pinkPct * 0.8) + (pinkWon ? 35 : 10);
+  try {
+    const prevCoins = parseInt(localStorage.getItem('inkclash_coins') || '0', 10) || 0;
+    localStorage.setItem('inkclash_coins', String(prevCoins + rewardCoins));
+  } catch {}
+
   document.getElementById('end-splats').textContent = `${humanPlayer ? humanPlayer.splats : 0}`;
+  const rewardEl = document.getElementById('end-reward');
+  if (rewardEl) rewardEl.textContent = `+${rewardCoins} 🪙`;
+
+  countdownOverlayEl.classList.add('hidden');
+  dmgDirWrapEl.classList.add('hidden');
 
   hudEl.classList.add('hidden');
   touchUiEl.classList.add('hidden');
@@ -1855,6 +1981,8 @@ function returnToMenu() {
   damageFlashEl.classList.add('hidden');
   lowHpSplatsEl.classList.add('hidden');
   respawnBanner.classList.add('hidden');
+  countdownOverlayEl.classList.add('hidden');
+  dmgDirWrapEl.classList.add('hidden');
   aimReticle.visible = false;
   aimLine.visible = false;
   overlayEl.classList.remove('hidden');

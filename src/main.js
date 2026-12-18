@@ -34,6 +34,8 @@ const touchUiEl = document.getElementById('touch-ui');
 
 const overlayEl = document.getElementById('overlay');
 const menuCard = document.getElementById('menu-card');
+const pauseCard = document.getElementById('pause-card');
+const settingsCard = document.getElementById('settings-card');
 const endCard = document.getElementById('end-card');
 
 const btnSwim = document.getElementById('btn-swim');
@@ -42,6 +44,7 @@ const btnBomb = document.getElementById('btn-bomb');
 const btnSpecial = document.getElementById('btn-special');
 const btnFire = document.getElementById('btn-fire');
 const btnGyro = document.getElementById('btn-gyro');
+const btnPause = document.getElementById('btn-pause');
 const specPctEl = document.getElementById('spec-pct');
 
 // Three.js Setup
@@ -146,10 +149,49 @@ function onResize() {
 window.addEventListener('resize', onResize);
 onResize();
 
-// Game State
+// Game State & Persistent Settings
 let selectedChar = 'duck';
 let selectedWeapon = 'blaster';
-let mode = 'menu'; // 'menu' | 'playing' | 'ended'
+let selectedDifficulty = 'medium';
+let mode = 'menu'; // 'menu' | 'playing' | 'paused' | 'ended'
+let settingsReturnTarget = 'menu';
+
+const settings = (() => {
+  const defaults = { touchSens: 1.0, gyroSens: 1.0, graphics: 'high' };
+  try {
+    const saved = JSON.parse(localStorage.getItem('inkclash_settings') || 'null');
+    return saved ? { ...defaults, ...saved } : defaults;
+  } catch {
+    return defaults;
+  }
+})();
+
+function saveSettings() {
+  try {
+    localStorage.setItem('inkclash_settings', JSON.stringify(settings));
+  } catch {}
+}
+
+function applyGraphicsQuality() {
+  const dpr = window.devicePixelRatio || 1;
+  if (settings.graphics === 'low') {
+    renderer.setPixelRatio(1);
+    renderer.shadowMap.enabled = false;
+    dirLight.castShadow = false;
+  } else if (settings.graphics === 'medium') {
+    renderer.setPixelRatio(Math.min(dpr, 1.5));
+    renderer.shadowMap.enabled = true;
+    dirLight.castShadow = true;
+  } else {
+    renderer.setPixelRatio(Math.min(dpr, 2));
+    renderer.shadowMap.enabled = true;
+    dirLight.castShadow = true;
+  }
+  arena.setGraphicsQuality(settings.graphics);
+  onResize();
+}
+applyGraphicsQuality();
+
 let matchTimer = 240;
 const MATCH_DURATION = 240;
 let currentWave = 1;
@@ -160,7 +202,7 @@ let bombs = [];
 let splashParticles = [];
 let humanPlayer = null;
 let teamScore = { 1: 0, 2: 0 };
-const SCORE_TO_WIN = 50;
+const SPLAT_TARGET = 28;
 let hitmarkerTimer = 0;
 let lockedEnemy = null;
 let lastTime = 0;
@@ -212,6 +254,21 @@ document.querySelectorAll('.weapon-card').forEach((card) => {
   });
 });
 
+document.querySelectorAll('.diff-card').forEach((card) => {
+  card.addEventListener('click', () => {
+    sound.unlock();
+    document.querySelectorAll('.diff-card').forEach((c) => c.classList.remove('selected'));
+    card.classList.add('selected');
+    selectedDifficulty = card.dataset.diff;
+  });
+});
+
+const DIFFICULTY_PRESETS = {
+  easy: { speedMult: 0.82, fireMultScale: 1.25, spreadAdd: 0.08, bombMult: 0.6, dodgeMult: 0.4, botHp: 100, bossHp: 155 },
+  medium: { speedMult: 1.0, fireMultScale: 1.0, spreadAdd: 0.0, bombMult: 1.0, dodgeMult: 1.0, botHp: 120, bossHp: 190 },
+  hard: { speedMult: 1.18, fireMultScale: 0.82, spreadAdd: -0.04, bombMult: 1.4, dodgeMult: 1.5, botHp: 145, bossHp: 230 },
+};
+
 const MAX_HP = 180;
 
 function spawnCharacter(team, isHuman, weaponId, index, isBoss = false) {
@@ -223,7 +280,8 @@ function spawnCharacter(team, isHuman, weaponId, index, isBoss = false) {
   if (isBoss) {
     meshes.group.scale.set(1.32, 1.32, 1.32);
   }
-  const maxHp = isHuman ? MAX_HP : (isBoss ? 190 : (team === 2 ? 120 : 140));
+  const dp = DIFFICULTY_PRESETS[selectedDifficulty] || DIFFICULTY_PRESETS.medium;
+  const maxHp = isHuman ? MAX_HP : (isBoss ? dp.bossHp : (team === 2 ? dp.botHp : 140));
   return {
     team,
     isHuman,
@@ -333,10 +391,21 @@ function startMatch() {
 }
 
 function getWaveConfig() {
-  if (currentWave === 1) return { botSpeed: 5.4, fireMult: 2.35, spread: 0.25, bombProb: 0.06, dodgeChance: 0.08 };
-  if (currentWave === 2) return { botSpeed: 6.0, fireMult: 1.95, spread: 0.2, bombProb: 0.11, dodgeChance: 0.16 };
-  if (currentWave === 3) return { botSpeed: 6.6, fireMult: 1.65, spread: 0.16, bombProb: 0.16, dodgeChance: 0.25 };
-  return { botSpeed: 7.2, fireMult: 1.4, spread: 0.13, bombProb: 0.22, dodgeChance: 0.35 };
+  const dp = DIFFICULTY_PRESETS[selectedDifficulty] || DIFFICULTY_PRESETS.medium;
+  const base = currentWave === 1
+    ? { botSpeed: 5.4, fireMult: 2.35, spread: 0.25, bombProb: 0.06, dodgeChance: 0.08 }
+    : currentWave === 2
+      ? { botSpeed: 6.0, fireMult: 1.95, spread: 0.2, bombProb: 0.11, dodgeChance: 0.16 }
+      : currentWave === 3
+        ? { botSpeed: 6.6, fireMult: 1.65, spread: 0.16, bombProb: 0.16, dodgeChance: 0.25 }
+        : { botSpeed: 7.2, fireMult: 1.4, spread: 0.13, bombProb: 0.22, dodgeChance: 0.35 };
+  return {
+    botSpeed: base.botSpeed * dp.speedMult,
+    fireMult: base.fireMult * dp.fireMultScale,
+    spread: Math.max(0.05, base.spread + dp.spreadAdd),
+    bombProb: base.bombProb * dp.bombMult,
+    dodgeChance: Math.min(0.6, base.dodgeChance * dp.dodgeMult),
+  };
 }
 
 function triggerWaveEscalation(newWave) {
@@ -583,6 +652,9 @@ function damageActor(victim, amount, attacker) {
   if (attacker && attacker.isHuman) {
     hitmarkerTimer = 0.16;
     hitmarkerEl.classList.remove('hidden');
+    hitmarkerEl.style.animation = 'none';
+    void hitmarkerEl.offsetWidth;
+    hitmarkerEl.style.animation = '';
     sound.hit();
     if (amount < 500) {
       spawnDamagePopup(victim.x, victim.y + 2.1, victim.z, `-${Math.round(amount)}`);
@@ -611,11 +683,12 @@ function damageActor(victim, amount, attacker) {
       }
       const who = attacker.isHuman ? 'You' : `${TEAM_COLORS[attacker.team].name} Bot`;
       const whom = victim.isHuman ? 'You' : (victim.isBoss ? 'GREEN BOSS' : `${TEAM_COLORS[victim.team].name} Bot`);
+      const wTag = attacker.weapon && WEAPONS[attacker.weapon] ? ` [${WEAPONS[attacker.weapon].name}]` : '';
       const pts = victim.isBoss ? '+3' : '+1';
       const streakTag = attacker.isHuman && streakCount >= 2 ? ` 🔥${streakCount}x` : '';
-      addKillToast(`💥 ${who} splatted ${whom}! (${pts})${streakTag}`, attacker.team);
+      addKillToast(`💥 ${who}${wTag} ➔ ${whom} (${pts})${streakTag}`, attacker.team);
       updateHUD();
-      if (teamScore[1] >= SCORE_TO_WIN || teamScore[2] >= SCORE_TO_WIN) {
+      if (teamScore[1] >= SPLAT_TARGET || teamScore[2] >= SPLAT_TARGET) {
         endMatch();
       }
     }
@@ -1311,14 +1384,32 @@ function updateFastHUD() {
   if (hudDiff) hudDiff.textContent = currentWave === 4 ? '🔥 BOSS WAVE' : `🔥 Wave ${currentWave}`;
 }
 
+function getCombinedTeamScores() {
+  const { pinkPct, greenPct } = arena.getTerritoryStats();
+  const p1Splats = teamScore[1];
+  const p2Splats = teamScore[2];
+  // Paint area contributes 0.5 pts per 1% of arena covered!
+  const p1PaintPts = Math.round(pinkPct * 0.5);
+  const p2PaintPts = Math.round(greenPct * 0.5);
+  return {
+    p1Splats,
+    p2Splats,
+    pinkPct,
+    greenPct,
+    p1PaintPts,
+    p2PaintPts,
+    p1Total: p1Splats + p1PaintPts,
+    p2Total: p2Splats + p2PaintPts,
+  };
+}
+
 function updateHUD() {
   updateFastHUD();
-  const p1 = teamScore[1];
-  const p2 = teamScore[2];
-  hudBluePct.textContent = `🩷 ${p1}`;
-  hudOrangePct.textContent = `${p2} 💚`;
-  const sum = p1 + p2;
-  const pinkShare = sum > 0 ? (p1 / sum) * 100 : 50;
+  const sc = getCombinedTeamScores();
+  hudBluePct.textContent = `🩷 ${sc.p1Splats} · ${sc.pinkPct}%`;
+  hudOrangePct.textContent = `${sc.greenPct}% · ${sc.p2Splats} 💚`;
+  const sum = sc.p1Total + sc.p2Total;
+  const pinkShare = sum > 0 ? (sc.p1Total / sum) * 100 : 50;
   turfFillBlue.style.width = `${pinkShare}%`;
   turfFillOrange.style.width = `${100 - pinkShare}%`;
   arena.renderMinimap(minimapCtx, players);
@@ -1327,14 +1418,17 @@ function updateHUD() {
 function endMatch() {
   mode = 'ended';
   sound.win();
-  const p1 = teamScore[1];
-  const p2 = teamScore[2];
-  const pinkWon = p1 >= p2;
+  const sc = getCombinedTeamScores();
+  const pinkWon = sc.p1Total !== sc.p2Total ? sc.p1Total > sc.p2Total : sc.p1Splats >= sc.p2Splats;
 
   document.getElementById('end-badge').textContent = pinkWon ? '🏆 VICTORY!' : '💥 DEFEAT';
   document.getElementById('end-title').textContent = pinkWon ? 'Pink Team Wins!' : 'Green Team Wins!';
-  document.getElementById('end-blue').textContent = `${p1}`;
-  document.getElementById('end-orange').textContent = `${p2}`;
+  document.getElementById('end-blue-total').textContent = `${sc.p1Total} pts`;
+  document.getElementById('end-orange-total').textContent = `${sc.p2Total} pts`;
+  document.getElementById('end-blue').textContent = `${sc.p1Splats}`;
+  document.getElementById('end-orange').textContent = `${sc.p2Splats}`;
+  document.getElementById('end-blue-paint').textContent = `${sc.pinkPct}% (+${sc.p1PaintPts})`;
+  document.getElementById('end-orange-paint').textContent = `${sc.greenPct}% (+${sc.p2PaintPts})`;
   document.getElementById('end-splats').textContent = `${humanPlayer ? humanPlayer.splats : 0}`;
 
   hudEl.classList.add('hidden');
@@ -1352,6 +1446,8 @@ function endMatch() {
   if (document.pointerLockElement === canvas) document.exitPointerLock();
   overlayEl.classList.remove('hidden');
   menuCard.classList.add('hidden');
+  pauseCard.classList.add('hidden');
+  settingsCard.classList.add('hidden');
   endCard.classList.remove('hidden');
   ads.showInterstitialAfterMatch();
 }
@@ -1433,8 +1529,8 @@ btnFire.addEventListener('pointermove', (e) => {
   const dy = e.clientY - fireLastY;
   fireLastX = e.clientX;
   fireLastY = e.clientY;
-  camYaw += dx * 0.007;
-  camPitch = Math.max(-0.68, Math.min(0.42, camPitch - dy * 0.005));
+  camYaw += dx * 0.007 * settings.touchSens;
+  camPitch = Math.max(-0.68, Math.min(0.42, camPitch - dy * 0.005 * settings.touchSens));
 });
 
 const endFire = (e) => {
@@ -1465,6 +1561,8 @@ canvas.addEventListener('pointerdown', (e) => {
     if (e.button === 0) input.firing = true;
     if (e.button === 2) input.bombPressed = true;
   } else {
+    // Only allow camera swipe on the right (fire button) side! Ignore left movement-side touches.
+    if (e.clientX < window.innerWidth * 0.45) return;
     lookPointerId = e.pointerId;
     lookLastX = e.clientX;
     lookLastY = e.clientY;
@@ -1475,23 +1573,23 @@ canvas.addEventListener('pointermove', (e) => {
   if (mode !== 'playing') return;
   if (e.pointerType === 'mouse') {
     if (document.pointerLockElement === canvas) {
-      camYaw += e.movementX * 0.0045;
-      camPitch = Math.max(-0.68, Math.min(0.42, camPitch - e.movementY * 0.0035));
+      camYaw += e.movementX * 0.0045 * settings.touchSens;
+      camPitch = Math.max(-0.68, Math.min(0.42, camPitch - e.movementY * 0.0035 * settings.touchSens));
     } else if (e.buttons === 1) {
       const dx = e.clientX - lookLastX;
       const dy = e.clientY - lookLastY;
       lookLastX = e.clientX;
       lookLastY = e.clientY;
-      camYaw += dx * 0.0055;
-      camPitch = Math.max(-0.68, Math.min(0.42, camPitch - dy * 0.004));
+      camYaw += dx * 0.0055 * settings.touchSens;
+      camPitch = Math.max(-0.68, Math.min(0.42, camPitch - dy * 0.004 * settings.touchSens));
     }
   } else if (e.pointerId === lookPointerId) {
     const dx = e.clientX - lookLastX;
     const dy = e.clientY - lookLastY;
     lookLastX = e.clientX;
     lookLastY = e.clientY;
-    camYaw += dx * 0.0065;
-    camPitch = Math.max(-0.68, Math.min(0.42, camPitch - dy * 0.0045));
+    camYaw += dx * 0.0065 * settings.touchSens;
+    camPitch = Math.max(-0.68, Math.min(0.42, camPitch - dy * 0.0045 * settings.touchSens));
   }
 });
 
@@ -1537,6 +1635,11 @@ btnSpecial.addEventListener('click', () => {
 // Desktop Keyboard
 window.addEventListener('keydown', (e) => {
   keys.add(e.code);
+  if ((e.code === 'Escape' || e.code === 'KeyP') && (mode === 'playing' || mode === 'paused')) {
+    if (mode === 'playing') pauseGame();
+    else if (settingsCard.classList.contains('hidden')) resumeGame();
+    return;
+  }
   if (mode !== 'playing') return;
   if (e.code === 'KeyE') input.bombPressed = true;
   if (e.code === 'KeyQ') input.specialPressed = true;
@@ -1650,8 +1753,8 @@ async function initGyroSensors() {
 
     // Stationary deadband cone (~0.32 deg) keeps camera 100% still when untouched!
     const STILL_DEADBAND = 0.0055;
-    const yawSens = 1.05;
-    const pitchSens = 1.25;
+    const yawSens = 1.05 * settings.gyroSens;
+    const pitchSens = 1.25 * settings.gyroSens;
 
     if (Math.abs(diffYaw) > STILL_DEADBAND) {
       const moveYaw = diffYaw - Math.sign(diffYaw) * STILL_DEADBAND;
@@ -1667,6 +1770,129 @@ async function initGyroSensors() {
     }
   });
 }
+
+function pauseGame() {
+  if (mode !== 'playing') return;
+  mode = 'paused';
+  input.firing = false;
+  input.swimming = false;
+  input.moveX = 0;
+  input.moveZ = 0;
+  lookPointerId = null;
+  firePointerId = null;
+  resetGyroFilter();
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  overlayEl.classList.remove('hidden');
+  menuCard.classList.add('hidden');
+  endCard.classList.add('hidden');
+  settingsCard.classList.add('hidden');
+  pauseCard.classList.remove('hidden');
+}
+
+function resumeGame() {
+  if (mode !== 'paused') return;
+  pauseCard.classList.add('hidden');
+  settingsCard.classList.add('hidden');
+  overlayEl.classList.add('hidden');
+  resetGyroFilter();
+  lastTime = 0;
+  mode = 'playing';
+}
+
+function returnToMenu() {
+  mode = 'menu';
+  hudEl.classList.add('hidden');
+  touchUiEl.classList.add('hidden');
+  crosshairEl.classList.add('hidden');
+  killFeedEl.classList.add('hidden');
+  dmgPopupsEl.classList.add('hidden');
+  waveBanner.classList.add('hidden');
+  minimapCanvas.classList.add('hidden');
+  damageFlashEl.classList.add('hidden');
+  lowHpSplatsEl.classList.add('hidden');
+  respawnBanner.classList.add('hidden');
+  aimReticle.visible = false;
+  aimLine.visible = false;
+  overlayEl.classList.remove('hidden');
+  pauseCard.classList.add('hidden');
+  settingsCard.classList.add('hidden');
+  endCard.classList.add('hidden');
+  menuCard.classList.remove('hidden');
+  ads.showMenuBanner();
+}
+
+// Settings UI Wiring
+const optTouchSens = document.getElementById('opt-touch-sens');
+const optGyroSens = document.getElementById('opt-gyro-sens');
+const valTouchSens = document.getElementById('val-touch-sens');
+const valGyroSens = document.getElementById('val-gyro-sens');
+const valGfx = document.getElementById('val-gfx');
+
+function syncSettingsUI() {
+  optTouchSens.value = settings.touchSens;
+  optGyroSens.value = settings.gyroSens;
+  valTouchSens.textContent = `${settings.touchSens.toFixed(1)}x`;
+  valGyroSens.textContent = `${settings.gyroSens.toFixed(1)}x`;
+  valGfx.textContent = settings.graphics[0].toUpperCase() + settings.graphics.slice(1);
+  document.querySelectorAll('.gfx-card').forEach((c) => {
+    c.classList.toggle('selected', c.dataset.gfx === settings.graphics);
+  });
+}
+syncSettingsUI();
+
+optTouchSens.addEventListener('input', () => {
+  settings.touchSens = parseFloat(optTouchSens.value);
+  valTouchSens.textContent = `${settings.touchSens.toFixed(1)}x`;
+  saveSettings();
+});
+optGyroSens.addEventListener('input', () => {
+  settings.gyroSens = parseFloat(optGyroSens.value);
+  valGyroSens.textContent = `${settings.gyroSens.toFixed(1)}x`;
+  saveSettings();
+});
+document.querySelectorAll('.gfx-card').forEach((card) => {
+  card.addEventListener('click', () => {
+    sound.unlock();
+    settings.graphics = card.dataset.gfx;
+    syncSettingsUI();
+    applyGraphicsQuality();
+    saveSettings();
+  });
+});
+
+function openSettings(from) {
+  settingsReturnTarget = from;
+  menuCard.classList.add('hidden');
+  pauseCard.classList.add('hidden');
+  endCard.classList.add('hidden');
+  settingsCard.classList.remove('hidden');
+}
+
+document.getElementById('btn-open-settings').addEventListener('click', () => openSettings('menu'));
+document.getElementById('btn-pause-settings').addEventListener('click', () => openSettings('pause'));
+document.getElementById('btn-close-settings').addEventListener('click', () => {
+  settingsCard.classList.add('hidden');
+  if (settingsReturnTarget === 'pause') pauseCard.classList.remove('hidden');
+  else menuCard.classList.remove('hidden');
+});
+
+btnPause.addEventListener('click', () => {
+  sound.unlock();
+  pauseGame();
+});
+document.getElementById('btn-resume').addEventListener('click', () => {
+  sound.unlock();
+  resumeGame();
+});
+document.getElementById('btn-restart').addEventListener('click', () => {
+  sound.unlock();
+  pauseCard.classList.add('hidden');
+  startMatch();
+});
+document.getElementById('btn-pause-menu').addEventListener('click', () => {
+  sound.unlock();
+  returnToMenu();
+});
 
 btnGyro.addEventListener('click', async () => {
   sound.unlock();
@@ -1686,10 +1912,7 @@ document.getElementById('btn-rematch').addEventListener('click', () => {
   startMatch();
 });
 document.getElementById('btn-to-menu').addEventListener('click', () => {
-  mode = 'menu';
-  endCard.classList.add('hidden');
-  menuCard.classList.remove('hidden');
-  ads.showMenuBanner();
+  returnToMenu();
 });
 document.getElementById('btn-sound').addEventListener('click', (e) => {
   const on = sound.toggle();

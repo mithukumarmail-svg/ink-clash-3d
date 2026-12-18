@@ -2,6 +2,9 @@ class SoundEngine {
   constructor() {
     this.ctx = null;
     this.enabled = true;
+    this.musicTimer = null;
+    this.musicPlaying = false;
+    this.musicStep = 0;
   }
 
   unlock() {
@@ -17,6 +20,11 @@ class SoundEngine {
 
   toggle() {
     this.enabled = !this.enabled;
+    if (!this.enabled) {
+      this.stopMusic();
+    } else if (this.musicPlaying) {
+      this._scheduleMusicLoop();
+    }
     return this.enabled;
   }
 
@@ -36,9 +44,9 @@ class SoundEngine {
     osc.stop(now + dur + 0.02);
   }
 
-  _noise(dur, filterFreq, gainVal = 0.08) {
+  _noise(dur, filterFreq, gainVal = 0.08, delay = 0) {
     if (!this.enabled || !this.ctx) return;
-    const len = Math.floor(this.ctx.sampleRate * dur);
+    const len = Math.max(1, Math.floor(this.ctx.sampleRate * dur));
     const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
     const data = buf.getChannelData(0);
     for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
@@ -49,7 +57,7 @@ class SoundEngine {
     filter.type = 'bandpass';
     filter.frequency.value = filterFreq;
     const g = this.ctx.createGain();
-    const now = this.ctx.currentTime;
+    const now = this.ctx.currentTime + delay;
     g.gain.setValueAtTime(gainVal, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + dur);
 
@@ -59,32 +67,153 @@ class SoundEngine {
     src.start(now);
   }
 
-  shoot() {
-    this._tone(480, 170, 0.065, 'triangle', 0.08);
-    this._noise(0.04, 1400, 0.05);
+  // Background Music Sequencer (upbeat 132 BPM arcade synth groove)
+  startMusic() {
+    this.musicPlaying = true;
+    this.musicStep = 0;
+    this._scheduleMusicLoop();
   }
-  hit() { this._tone(960, 680, 0.055, 'triangle', 0.16); }
+
+  stopMusic() {
+    this.musicPlaying = false;
+    if (this.musicTimer) {
+      clearInterval(this.musicTimer);
+      this.musicTimer = null;
+    }
+  }
+
+  pauseMusic() {
+    if (this.musicTimer) {
+      clearInterval(this.musicTimer);
+      this.musicTimer = null;
+    }
+  }
+
+  resumeMusic() {
+    if (this.musicPlaying && this.enabled && !this.musicTimer) {
+      this._scheduleMusicLoop();
+    }
+  }
+
+  _scheduleMusicLoop() {
+    if (this.musicTimer) clearInterval(this.musicTimer);
+    if (!this.enabled || !this.musicPlaying) return;
+
+    const bassNotes = [130.81, 130.81, 164.81, 196.0, 146.83, 146.83, 174.61, 196.0];
+    const leadNotes = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880.0, 783.99];
+
+    this.musicTimer = setInterval(() => {
+      if (!this.enabled || !this.musicPlaying || !this.ctx || this.ctx.state !== 'running') return;
+      const step = this.musicStep % 16;
+      const bNote = bassNotes[Math.floor(step / 2) % bassNotes.length];
+      if (step % 2 === 0) {
+        this._tone(bNote, bNote * 0.98, 0.14, 'triangle', 0.042);
+      }
+      if (step % 4 === 0) {
+        this._tone(110, 42, 0.09, 'sine', 0.055);
+      }
+      if (step % 4 === 2) {
+        this._noise(0.04, 3200, 0.018);
+      }
+      if (step % 2 === 1) {
+        const lNote = leadNotes[step % leadNotes.length];
+        this._tone(lNote, lNote, 0.09, 'sine', 0.024);
+      }
+      this.musicStep++;
+    }, 115);
+  }
+
+  uiClick() {
+    this._tone(640, 820, 0.045, 'sine', 0.06);
+  }
+
+  shoot(weaponId = 'blaster') {
+    if (weaponId === 'jet') {
+      this._tone(780, 260, 0.09, 'sawtooth', 0.08);
+      this._noise(0.05, 2200, 0.05);
+    } else if (weaponId === 'spreader') {
+      this._tone(340, 110, 0.095, 'triangle', 0.11);
+      this._noise(0.06, 950, 0.07);
+    } else {
+      this._tone(500, 175, 0.065, 'triangle', 0.09);
+      this._noise(0.04, 1500, 0.05);
+    }
+  }
+
+  hit() {
+    this._tone(980, 720, 0.055, 'triangle', 0.17);
+    this._tone(1320, 1120, 0.04, 'sine', 0.09, 0.02);
+  }
+
   splash() {
     this._tone(210, 85, 0.07, 'sine', 0.05);
     this._noise(0.05, 800, 0.04);
   }
-  hurt() { this._tone(180, 95, 0.1, 'sawtooth', 0.09); }
-  swim() { this._tone(320, 520, 0.08, 'sine', 0.05); }
-  jump() { this._tone(260, 540, 0.12, 'sine', 0.11); }
+
+  hurt() {
+    this._tone(190, 90, 0.11, 'sawtooth', 0.09);
+  }
+
+  transform(toSwim = true) {
+    if (toSwim) {
+      this._tone(280, 620, 0.1, 'sine', 0.1);
+      this._noise(0.07, 1100, 0.05, 0.02);
+    } else {
+      this._tone(560, 320, 0.09, 'triangle', 0.09);
+    }
+  }
+
+  swim() {
+    this._tone(320, 520, 0.07, 'sine', 0.045);
+  }
+
+  jump() {
+    this._tone(260, 560, 0.12, 'sine', 0.11);
+  }
+
+  jumpPad() {
+    this._tone(240, 920, 0.22, 'triangle', 0.14);
+    this._tone(480, 1180, 0.16, 'sine', 0.09, 0.05);
+  }
+
+  bombThrow() {
+    this._tone(320, 480, 0.09, 'sine', 0.08);
+  }
+
   bomb() {
-    this._tone(150, 40, 0.28, 'sawtooth', 0.2);
-    this._noise(0.22, 420, 0.15);
+    this._tone(160, 38, 0.3, 'sawtooth', 0.2);
+    this._noise(0.24, 420, 0.16);
   }
+
   splat() {
-    this._tone(360, 85, 0.22, 'sawtooth', 0.16);
-    this._tone(540, 760, 0.12, 'triangle', 0.12, 0.05);
+    this._tone(380, 90, 0.22, 'sawtooth', 0.16);
+    this._tone(560, 820, 0.12, 'triangle', 0.12, 0.05);
   }
+
+  playerOut() {
+    [440, 349, 261, 174].forEach((n, i) => this._tone(n, n * 0.9, 0.14, 'sawtooth', 0.12, i * 0.08));
+  }
+
+  respawn() {
+    [392, 523, 659, 784].forEach((n, i) => this._tone(n, n * 1.02, 0.11, 'triangle', 0.11, i * 0.06));
+  }
+
   special() {
     this._tone(440, 880, 0.14, 'triangle', 0.15, 0);
     this._tone(660, 1180, 0.18, 'triangle', 0.15, 0.08);
   }
-  win() {
-    [523, 659, 784, 1046].forEach((n, i) => this._tone(n, n, 0.16, 'triangle', 0.14, i * 0.09));
+
+  wave() {
+    this._tone(523, 784, 0.14, 'triangle', 0.12, 0);
+    this._tone(659, 987, 0.18, 'triangle', 0.12, 0.12);
+  }
+
+  win(isVictory = true) {
+    if (isVictory) {
+      [523, 659, 784, 1046].forEach((n, i) => this._tone(n, n, 0.18, 'triangle', 0.14, i * 0.09));
+    } else {
+      [392, 349, 311, 261].forEach((n, i) => this._tone(n, n * 0.95, 0.2, 'sawtooth', 0.11, i * 0.12));
+    }
   }
 }
 

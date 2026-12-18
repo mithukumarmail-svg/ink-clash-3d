@@ -38,6 +38,7 @@
         <div class="pill" id="hud-splats">💥 0</div>
         <button class="icon-btn" id="btn-gyro" title="Toggle Gyro Aim" aria-label="Toggle Gyro">🧭</button>
         <button class="icon-btn" id="btn-sound" aria-label="Toggle Sound">🔊</button>
+        <button class="icon-btn" id="btn-pause" title="Pause Game" aria-label="Pause Game">⏸</button>
       </div>
     </div>
 
@@ -115,22 +116,70 @@
           </button>
         </div>
 
-        <button class="primary-btn" id="btn-play">▶ START 4v4 MATCH</button>
+        <div class="diff-grid" id="diff-select">
+          <button class="diff-card" data-diff="easy">😊 Easy</button>
+          <button class="diff-card selected" data-diff="medium">🔥 Medium</button>
+          <button class="diff-card" data-diff="hard">💀 Hard</button>
+        </div>
+
+        <div class="menu-actions">
+          <button class="primary-btn" id="btn-play">▶ START 4v4 MATCH</button>
+          <button class="secondary-btn icon-text-btn" id="btn-open-settings">⚙️ Settings</button>
+        </div>
         <button class="secondary-btn reward-btn hidden" id="btn-reward-ad">🎁 Watch Ad: Start with 100% Special!</button>
-        <p class="controls-note">📱 Touch: Left Stick Move · Drag/Fire to Aim &nbsp;|&nbsp; ⌨️ WASD + Mouse + Shift/Space/E/Q</p>
+        <p class="controls-note">📱 Touch: Left Stick Move · Swipe Right Side to Aim &nbsp;|&nbsp; ⌨️ WASD + Mouse + Shift/Space/E/Q</p>
+      </div>
+
+      <div class="card hidden" id="pause-card">
+        <div class="badge-row">⏸ PAUSED</div>
+        <h2>Game Paused</h2>
+        <div class="btn-stack">
+          <button class="primary-btn" id="btn-resume">▶ Resume Match</button>
+          <button class="secondary-btn" id="btn-pause-settings">⚙️ Settings</button>
+          <button class="secondary-btn" id="btn-restart">🔄 Restart Match</button>
+          <button class="secondary-btn" id="btn-pause-menu">🏠 Main Menu</button>
+        </div>
+      </div>
+
+      <div class="card hidden" id="settings-card">
+        <div class="badge-row">⚙️ SETTINGS</div>
+        <h2>Controls &amp; Graphics</h2>
+        <div class="settings-list">
+          <div class="setting-row">
+            <div class="setting-label"><span>Touch / Mouse Sensitivity</span><strong id="val-touch-sens">1.0x</strong></div>
+            <input type="range" id="opt-touch-sens" min="0.4" max="2.0" step="0.1" value="1.0" />
+          </div>
+          <div class="setting-row">
+            <div class="setting-label"><span>Gyroscope Sensitivity</span><strong id="val-gyro-sens">1.0x</strong></div>
+            <input type="range" id="opt-gyro-sens" min="0.4" max="2.0" step="0.1" value="1.0" />
+          </div>
+          <div class="setting-row">
+            <div class="setting-label"><span>Graphics Quality</span><strong id="val-gfx">High</strong></div>
+            <div class="gfx-grid" id="gfx-select">
+              <button class="gfx-card" data-gfx="low">Low</button>
+              <button class="gfx-card" data-gfx="medium">Medium</button>
+              <button class="gfx-card selected" data-gfx="high">High</button>
+            </div>
+          </div>
+        </div>
+        <button class="primary-btn" id="btn-close-settings">✔ Done</button>
       </div>
 
       <div class="card hidden" id="end-card">
         <div class="result-badge" id="end-badge">🏆 VICTORY!</div>
         <h2 id="end-title">Pink Team Wins!</h2>
-        <div class="end-bars">
+        <div class="end-bars end-grid">
+          <div class="end-stat"><span class="team-blue">Pink Total:</span> <strong id="end-blue-total">0</strong></div>
+          <div class="end-stat"><span class="team-orange">Green Total:</span> <strong id="end-orange-total">0</strong></div>
           <div class="end-stat"><span class="team-blue">Pink Splats:</span> <strong id="end-blue">0</strong></div>
           <div class="end-stat"><span class="team-orange">Green Splats:</span> <strong id="end-orange">0</strong></div>
-          <div class="end-stat"><span>Your Splats:</span> <strong id="end-splats">0</strong></div>
+          <div class="end-stat"><span class="team-blue">Pink Paint:</span> <strong id="end-blue-paint">0%</strong></div>
+          <div class="end-stat"><span class="team-orange">Green Paint:</span> <strong id="end-orange-paint">0%</strong></div>
         </div>
+        <div class="end-my-splats">Your Splats: <strong id="end-splats">0</strong></div>
         <div class="btn-stack">
           <button class="primary-btn" id="btn-rematch">🔄 Play Again</button>
-          <button class="secondary-btn" id="btn-to-menu">Change Weapon</button>
+          <button class="secondary-btn" id="btn-to-menu">🏠 Main Menu</button>
         </div>
       </div>
     </div>

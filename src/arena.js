@@ -74,17 +74,18 @@ function createHazardStripeTex(repeatX = 24) {
 }
 
 export function createArena(scene) {
-  // 0. Atmospheric Gradient Sky Dome + Glowing Sun
+  // 0. Atmospheric Unlit Gradient Sky Dome + Glowing Sun (follows camera, matched 1:1 to fog!)
   const sunDir = new THREE.Vector3(42, 68, 32).normalize();
   const skyDome = new THREE.Mesh(
-    new THREE.SphereGeometry(240, 24, 16),
+    new THREE.SphereGeometry(340, 24, 16),
     new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
+      fog: false,
       uniforms: {
         uTopColor: { value: new THREE.Color(0x0284c7) },
         uMidColor: { value: new THREE.Color(0x38bdf8) },
-        uHorizonColor: { value: new THREE.Color(0xe0f2fe) },
+        uHorizonColor: { value: new THREE.Color(0xbae6fd) },
         uSunDir: { value: sunDir },
       },
       vertexShader: `
@@ -133,6 +134,11 @@ export function createArena(scene) {
 
   const territoryGrid = new Uint8Array(GRID_X * GRID_Z);
   const obstacleMeshes = [];
+  let gfxLevel = 'high';
+  let splatDirty = false;
+  let bumpDirty = false;
+  let roughDirty = false;
+  let texFlushTimer = 0;
 
   // Pool of real 3D raised glossy paint puddles
   const MAX_MOUNDS = 520;
@@ -777,22 +783,25 @@ export function createArena(scene) {
     splatCtx.beginPath();
     splatCtx.ellipse(cx - rPx * 0.26, cy - rPx * 0.3, rPx * 0.28, rPx * 0.12, -0.55, 0, Math.PI * 2);
     splatCtx.fill();
-    splatTex.needsUpdate = true;
+    splatDirty = true;
 
-    const bx = u * BUMP_W;
-    const by = v * BUMP_H;
-    const bPx = (radius / ARENA_W) * BUMP_W;
-    const bGrad = bumpCtx.createRadialGradient(bx, by, bPx * 0.1, bx, by, bPx * 1.15);
-    bGrad.addColorStop(0, '#ffffff');
-    bGrad.addColorStop(0.68, '#d4d4d4');
-    bGrad.addColorStop(1, '#585858');
-    drawOrganicBlob(bumpCtx, bx, by, bPx * 1.04, bGrad);
-    bumpTex.needsUpdate = true;
+    if (gfxLevel !== 'low') {
+      const bx = u * BUMP_W;
+      const by = v * BUMP_H;
+      const bPx = (radius / ARENA_W) * BUMP_W;
+      const bGrad = bumpCtx.createRadialGradient(bx, by, bPx * 0.1, bx, by, bPx * 1.15);
+      bGrad.addColorStop(0, '#ffffff');
+      bGrad.addColorStop(0.68, '#d4d4d4');
+      bGrad.addColorStop(1, '#585858');
+      drawOrganicBlob(bumpCtx, bx, by, bPx * 1.04, bGrad);
+      bumpDirty = true;
 
-    drawOrganicBlob(roughCtx, bx, by, bPx * 1.04, '#141414');
-    roughTex.needsUpdate = true;
+      drawOrganicBlob(roughCtx, bx, by, bPx * 1.04, '#141414');
+      roughDirty = true;
 
-    if (radius >= 1.1) place3DMound(wx, wz, radius, team);
+      if (radius >= 1.1) place3DMound(wx, wz, radius, team);
+    }
+    splatDirty = true;
 
     const gxCenter = Math.floor(u * GRID_X);
     const gzCenter = Math.floor(v * GRID_Z);
@@ -878,6 +887,16 @@ export function createArena(scene) {
   }
 
   function updateEnvironment(time, dt) {
+    // Batch GPU texture uploads once per frame/interval instead of per bullet hit!
+    texFlushTimer += dt;
+    const flushInterval = gfxLevel === 'low' ? 0.05 : gfxLevel === 'medium' ? 0.032 : 0.016;
+    if (texFlushTimer >= flushInterval) {
+      texFlushTimer = 0;
+      if (splatDirty) { splatTex.needsUpdate = true; splatDirty = false; }
+      if (bumpDirty) { bumpTex.needsUpdate = true; bumpDirty = false; }
+      if (roughDirty) { roughTex.needsUpdate = true; roughDirty = false; }
+    }
+
     ocean.position.y = -1.75 + Math.sin(time * 1.4) * 0.14;
     for (const b of boats) {
       b.mesh.position.y = b.baseY + Math.sin(time * 1.6 + b.phase) * 0.22;
@@ -898,20 +917,67 @@ export function createArena(scene) {
     }
   }
 
+  function setCameraPos(x, y, z) {
+    skyDome.position.set(x, y, z);
+  }
+
   function renderMinimap(mCtx, players) {
     const w = mCtx.canvas.width;
     const h = mCtx.canvas.height;
-    mCtx.drawImage(splatCanvas, 0, 0, w, h);
+    mCtx.fillStyle = '#1e293b';
+    mCtx.fillRect(0, 0, w, h);
+
+    // Crisp territory cells (high-contrast Pink vs Green so colors never blur together)
+    const cw = w / GRID_X;
+    const ch = h / GRID_Z;
+    for (let gz = 0; gz < GRID_Z; gz += 2) {
+      for (let gx = 0; gx < GRID_X; gx += 2) {
+        const t = territoryGrid[gz * GRID_X + gx];
+        if (t === 0) continue;
+        mCtx.fillStyle = t === 1 ? '#ff2e93' : '#22d35a';
+        mCtx.fillRect(gx * cw, gz * ch, cw * 2 + 0.5, ch * 2 + 0.5);
+      }
+    }
+
+    // Obstacle silhouettes for clear lane landmarks
+    mCtx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    for (const ob of obstacles) {
+      const { u, v } = worldToUV(ob.minX, ob.minZ);
+      const rw = (ob.w / ARENA_W) * w;
+      const rh = (ob.d / ARENA_D) * h;
+      mCtx.fillRect(u * w, v * h, rw, rh);
+    }
+
+    // Enemy & ally dots + directional player arrow
     for (const p of players) {
       if (p.respawnTimer > 0) continue;
       const { u, v } = worldToUV(p.x, p.z);
-      mCtx.fillStyle = p.isHuman ? '#fef08a' : TEAM_COLORS[p.team].lightCss;
-      mCtx.beginPath();
-      mCtx.arc(u * w, v * h, p.isHuman ? 4 : 2.5, 0, Math.PI * 2);
-      mCtx.fill();
+      const px = u * w;
+      const py = v * h;
       if (p.isHuman) {
+        const ang = Math.atan2(p.aimZ, p.aimX);
+        mCtx.save();
+        mCtx.translate(px, py);
+        mCtx.rotate(ang);
+        mCtx.fillStyle = '#fef08a';
         mCtx.strokeStyle = '#0f172a';
-        mCtx.lineWidth = 1.5;
+        mCtx.lineWidth = 1.6;
+        mCtx.beginPath();
+        mCtx.moveTo(6.5, 0);
+        mCtx.lineTo(-4.5, -4.2);
+        mCtx.lineTo(-2.5, 0);
+        mCtx.lineTo(-4.5, 4.2);
+        mCtx.closePath();
+        mCtx.fill();
+        mCtx.stroke();
+        mCtx.restore();
+      } else {
+        mCtx.fillStyle = p.team === 2 ? '#4ade80' : '#f9a8d4';
+        mCtx.strokeStyle = p.team === 2 ? '#7f1d1d' : '#831843';
+        mCtx.lineWidth = 1.4;
+        mCtx.beginPath();
+        mCtx.arc(px, py, p.isBoss ? 4.2 : 2.8, 0, Math.PI * 2);
+        mCtx.fill();
         mCtx.stroke();
       }
     }
@@ -1036,7 +1102,10 @@ export function createArena(scene) {
   }
 
   function setGraphicsQuality(level) {
+    gfxLevel = level;
     moundInst.visible = level !== 'low';
+    moundInst.count = level === 'medium' ? 220 : MAX_MOUNDS;
+    floorMat.bumpScale = level === 'low' ? 0 : 0.48;
   }
 
   return {
@@ -1047,6 +1116,7 @@ export function createArena(scene) {
     getInkAt,
     getTerritoryStats,
     setGraphicsQuality,
+    setCameraPos,
     getFloorHeightAt,
     checkJumpPad,
     updateEnvironment,

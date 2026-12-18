@@ -261,8 +261,8 @@ html, body {
   position: absolute;
   top: 64px;
   left: max(12px, env(safe-area-inset-left));
-  width: 84px;
-  height: 84px;
+  width: 112px;
+  height: 66px;
   border-radius: 12px;
   border: 2px solid rgba(255, 255, 255, 0.6);
   background: rgba(15, 23, 42, 0.75);

@@ -202,12 +202,18 @@ html, body {
   position: absolute;
   left: 50%;
   top: 50%;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%) scale(1.25);
   color: #fef08a;
-  font-size: 20px;
+  font-size: 24px;
   font-weight: 900;
-  text-shadow: 0 0 6px #ef4444;
+  text-shadow: 0 0 8px #ef4444, 0 0 3px #0f172a;
   pointer-events: none;
+  animation: hitPop 0.14s ease-out forwards;
+}
+
+@keyframes hitPop {
+  0% { transform: translate(-50%, -50%) scale(1.55); opacity: 1; }
+  100% { transform: translate(-50%, -50%) scale(1.0); opacity: 0.95; }
 }
 
 .kill-feed {
@@ -588,14 +594,100 @@ html, body {
   margin-bottom: 4px;
 }
 
+.diff-grid, .gfx-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.diff-card, .gfx-card {
+  background: rgba(255, 255, 255, 0.06);
+  border: 2px solid rgba(255, 255, 255, 0.14);
+  border-radius: 11px;
+  padding: 8px 6px;
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.diff-card.selected, .gfx-card.selected {
+  border-color: #facc15;
+  background: rgba(250, 204, 21, 0.2);
+  color: #fef08a;
+}
+
+.menu-actions {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.icon-text-btn {
+  width: auto !important;
+  padding: 13px 14px !important;
+  white-space: nowrap;
+}
+
+.settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 12px 0 16px;
+  text-align: left;
+}
+
+.setting-row {
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.setting-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.setting-row input[type="range"] {
+  width: 100%;
+  accent-color: #38bdf8;
+}
+
 .end-bars {
   background: rgba(255, 255, 255, 0.05);
   border-radius: 14px;
   padding: 12px;
-  margin: 12px 0;
+  margin: 10px 0 8px;
   display: flex;
   justify-content: space-around;
   font-size: 14px;
+}
+
+.end-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px 12px;
+  text-align: left;
+}
+
+.end-stat {
+  display: flex;
+  justify-content: space-between;
+  background: rgba(15, 23, 42, 0.45);
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+
+.end-my-splats {
+  font-size: 14px;
+  font-weight: 800;
+  color: #fef08a;
+  margin-bottom: 12px;
 }
 
 .btn-stack {

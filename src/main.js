@@ -41,6 +41,7 @@ const btnJump = document.getElementById('btn-jump');
 const btnBomb = document.getElementById('btn-bomb');
 const btnSpecial = document.getElementById('btn-special');
 const btnFire = document.getElementById('btn-fire');
+const btnGyro = document.getElementById('btn-gyro');
 const specPctEl = document.getElementById('spec-pct');
 
 // Three.js Setup
@@ -160,6 +161,8 @@ let camPitch = -0.14;
 let camRecoilPitch = 0;
 let camShake = 0;
 let camFovOffset = 0;
+let swimCamBlend = 0;
+let gyroEnabled = true;
 
 const input = {
   moveX: 0,
@@ -233,6 +236,9 @@ function spawnCharacter(team, isHuman, weaponId, index, isBoss = false) {
     botStateTimer: 0,
     botTargetX: 0,
     botTargetZ: 0,
+    flankSign: (index % 2 === 0 ? 1 : -1),
+    strafeDir: (index % 2 === 0 ? 1 : -1),
+    strafeTimer: 0.8 + Math.random(),
     ...meshes,
   };
 }
@@ -286,6 +292,7 @@ function startMatch() {
   camRecoilPitch = 0;
   camShake = 0;
   camFovOffset = 0;
+  swimCamBlend = 0;
   camera.position.set(humanPlayer.x - 6.2, 3.0, humanPlayer.z + 0.85);
   camera.lookAt(humanPlayer.x + 10, 1.45, humanPlayer.z);
   mode = 'playing';
@@ -374,7 +381,7 @@ function fireWeapon(actor) {
 
   const baseAngle = Math.atan2(baseVz, baseVx);
   const horizSpeed = Math.hypot(baseVx, baseVz);
-  const extraSpread = actor.isHuman ? 0 : waveCfg.spread;
+  const extraSpread = actor.isHuman ? 0 : waveCfg.spread * 0.55;
   for (let i = 0; i < w.pellets; i++) {
     const spread = w.spread + extraSpread;
     const offset = w.pellets === 1
@@ -384,10 +391,10 @@ function fireWeapon(actor) {
     const vx = Math.cos(ang) * horizSpeed;
     const vz = Math.sin(ang) * horizSpeed;
 
-    // Glossy liquid paint glob + satellite droplets!
+    // Single accurate glossy liquid paint stream (no stray multi-direction bullets!)
     const mesh = new THREE.Mesh(paintBlobGeo, paintBlobMats[actor.team]);
     const r = w.projectileSize;
-    mesh.scale.set(r * 0.9, r * 0.9, r * 2.6);
+    mesh.scale.set(r * 0.95, r * 0.95, r * 2.8);
     mesh.position.set(startX, startY, startZ);
     mesh.lookAt(startX + vx, startY + baseVy, startZ + vz);
     scene.add(mesh);
@@ -406,33 +413,6 @@ function fireWeapon(actor) {
       damage: w.damage,
       paintRadius: w.paintRadius,
     });
-
-    // Smaller satellite liquid droplet for dense Splashout-style stream
-    if (actor.isHuman || Math.random() < 0.5) {
-      const dropMesh = new THREE.Mesh(paintBlobGeo, paintBlobMats[actor.team]);
-      const dr = r * 0.58;
-      dropMesh.scale.set(dr, dr, dr * 1.8);
-      dropMesh.position.set(startX, startY, startZ);
-      const dvx = vx * (0.72 + Math.random() * 0.18) + (Math.random() - 0.5) * 3.5;
-      const dvz = vz * (0.72 + Math.random() * 0.18) + (Math.random() - 0.5) * 3.5;
-      const dvy = baseVy * 0.85 - 1.2;
-      dropMesh.lookAt(startX + dvx, startY + dvy, startZ + dvz);
-      scene.add(dropMesh);
-      projectiles.push({
-        mesh: dropMesh,
-        owner: actor,
-        team: actor.team,
-        x: startX,
-        y: startY,
-        z: startZ,
-        vx: dvx,
-        vy: dvy,
-        vz: dvz,
-        life: w.rangeTime * 0.75,
-        damage: w.damage * 0.35,
-        paintRadius: w.paintRadius * 0.7,
-      });
-    }
   }
 }
 
@@ -606,15 +586,20 @@ function damageActor(victim, amount, attacker) {
 
 function updateBotAI(bot, dt) {
   bot.botStateTimer -= dt;
+  bot.strafeTimer -= dt;
+  if (bot.strafeTimer <= 0) {
+    bot.strafeTimer = 1.0 + Math.random() * 1.3;
+    bot.strafeDir = -bot.strafeDir;
+  }
   const waveCfg = getWaveConfig();
 
-  // Green opponents prioritize hunting the main character (humanPlayer)!
+  // 1. Find best enemy (Green bots prioritize hunting humanPlayer, respecting cover/LOS!)
   let targetEnemy = null;
-  let bestDist = bot.team === 2 ? 48 : 20;
+  let bestDist = bot.team === 2 ? 52 : 24;
 
   if (bot.team === 2 && humanPlayer && humanPlayer.respawnTimer <= 0) {
     const distToHuman = Math.hypot(humanPlayer.x - bot.x, humanPlayer.z - bot.z);
-    if (distToHuman < 48) {
+    if (distToHuman < 52) {
       targetEnemy = humanPlayer;
       bestDist = distToHuman;
     }
@@ -623,9 +608,8 @@ function updateBotAI(bot, dt) {
   for (const other of players) {
     if (other.team !== bot.team && other.respawnTimer <= 0) {
       const d = Math.hypot(other.x - bot.x, other.z - bot.z);
-      // Only switch off humanPlayer if a Pink bot is right in front of them (< 7 units)
       if (bot.team === 2 && targetEnemy === humanPlayer) {
-        if (!other.isHuman && d < 7 && d < bestDist * 0.5) {
+        if (!other.isHuman && d < 8 && d < bestDist * 0.5) {
           targetEnemy = other;
           bestDist = d;
         }
@@ -636,20 +620,48 @@ function updateBotAI(bot, dt) {
     }
   }
 
-  if (bot.botStateTimer <= 0) {
-    bot.botStateTimer = 1.2 + Math.random() * 1.3;
-    if (bot.team === 2 && humanPlayer && humanPlayer.respawnTimer <= 0) {
-      // Green bots converge toward humanPlayer with slight flanking spread
-      bot.botTargetX = humanPlayer.x + (Math.random() - 0.5) * 14;
-      bot.botTargetZ = humanPlayer.z + (Math.random() - 0.5) * 14;
+  const standingInk = arena.getInkAt(bot.x, bot.z);
+  const lowHp = bot.hp < bot.maxHp * 0.44;
+  bot.swimming = (lowHp || bot.ink < 22) && standingInk === bot.team;
+
+  // 2. Escape & Hide Behind Nearest Cover Obstacle when Low HP!
+  if (lowHp && targetEnemy) {
+    let bestCoverX = bot.spawnX;
+    let bestCoverZ = bot.spawnZ;
+    let bestCoverScore = Infinity;
+    for (const ob of arena.obstacles) {
+      const dToBot = Math.hypot(ob.x - bot.x, ob.z - bot.z);
+      if (dToBot > 24) continue;
+      // Spot on opposite side of obstacle away from attacker
+      const awayX = ob.x - targetEnemy.x;
+      const awayZ = ob.z - targetEnemy.z;
+      const awayLen = Math.hypot(awayX, awayZ) || 1;
+      const spotX = ob.x + (awayX / awayLen) * (Math.max(ob.w, ob.d) * 0.65 + 1.4);
+      const spotZ = ob.z + (awayZ / awayLen) * (Math.max(ob.w, ob.d) * 0.65 + 1.4);
+      if (dToBot < bestCoverScore) {
+        bestCoverScore = dToBot;
+        bestCoverX = spotX;
+        bestCoverZ = spotZ;
+      }
+    }
+    bot.botTargetX = bestCoverX;
+    bot.botTargetZ = bestCoverZ;
+  } else if (bot.botStateTimer <= 0) {
+    bot.botStateTimer = 0.9 + Math.random() * 1.1;
+    if (targetEnemy) {
+      // Tactical Flanking Arc instead of running straight!
+      const toBotX = bot.x - targetEnemy.x;
+      const toBotZ = bot.z - targetEnemy.z;
+      const baseAng = Math.atan2(toBotZ, toBotX);
+      const flankAng = baseAng + bot.flankSign * (0.45 + Math.random() * 0.55);
+      const idealDist = bot.weapon === 'jet' ? 16 : 10;
+      bot.botTargetX = targetEnemy.x + Math.cos(flankAng) * idealDist;
+      bot.botTargetZ = targetEnemy.z + Math.sin(flankAng) * idealDist;
     } else {
       bot.botTargetX = (Math.random() - 0.5) * 76 + (bot.team === 1 ? 6 : -6);
       bot.botTargetZ = (Math.random() - 0.5) * 76;
     }
   }
-
-  const standingInk = arena.getInkAt(bot.x, bot.z);
-  bot.swimming = bot.ink < 22 && standingInk === bot.team;
 
   let moveDx = bot.botTargetX - bot.x;
   let moveDz = bot.botTargetZ - bot.z;
@@ -657,21 +669,68 @@ function updateBotAI(bot, dt) {
   moveDx /= moveLen;
   moveDz /= moveLen;
 
-  if (targetEnemy && !bot.swimming) {
+  // 3. Circle-Strafe in combat
+  if (!lowHp && targetEnemy && bestDist < 19) {
+    const ex = targetEnemy.x - bot.x;
+    const ez = targetEnemy.z - bot.z;
+    const el = Math.hypot(ex, ez) || 1;
+    const strafeX = (-ez / el) * bot.strafeDir;
+    const strafeZ = (ex / el) * bot.strafeDir;
+    moveDx = moveDx * 0.45 + strafeX * 0.75;
+    moveDz = moveDz * 0.45 + strafeZ * 0.75;
+  }
+
+  // 4. Bullet Dodging! Detect incoming enemy paint bullets & sidestep!
+  let dodgeX = 0;
+  let dodgeZ = 0;
+  for (const pr of projectiles) {
+    if (pr.team === bot.team) continue;
+    const rx = bot.x - pr.x;
+    const rz = bot.z - pr.z;
+    const dist = Math.hypot(rx, rz);
+    if (dist > 9) continue;
+    const dot = rx * pr.vx + rz * pr.vz;
+    if (dot > 0) {
+      // Bullet heading toward bot -> sidestep perpendicular to bullet velocity
+      const vLen = Math.hypot(pr.vx, pr.vz) || 1;
+      const perpX = -pr.vz / vLen;
+      const perpZ = pr.vx / vLen;
+      const side = (rx * perpX + rz * perpZ) >= 0 ? 1 : -1;
+      dodgeX += perpX * side * 1.4;
+      dodgeZ += perpZ * side * 1.4;
+      if (bot.grounded && Math.random() < 0.04) {
+        bot.vy = 9.0;
+        bot.grounded = false;
+      }
+    }
+  }
+  moveDx += dodgeX;
+  moveDz += dodgeZ;
+  const finalLen = Math.hypot(moveDx, moveDz) || 1;
+  moveDx /= finalLen;
+  moveDz /= finalLen;
+
+  // 5. Shoot only when clear Line-of-Sight exists (never blindly into walls!)
+  const hasLOS = targetEnemy && arena.hasLineOfSight(
+    bot.x, bot.y + 1.0, bot.z,
+    targetEnemy.x, targetEnemy.y + 1.0, targetEnemy.z
+  );
+
+  if (targetEnemy && hasLOS && !bot.swimming) {
     const ex = targetEnemy.x - bot.x;
     const ez = targetEnemy.z - bot.z;
     const el = Math.hypot(ex, ez) || 1;
     bot.aimX = ex / el;
     bot.aimZ = ez / el;
-    if (bestDist < 24 && bot.fireCooldown <= 0) fireWeapon(bot);
+    if (bestDist < 26 && bot.fireCooldown <= 0) fireWeapon(bot);
     if (bestDist < 14 && bot.bombCooldown <= 0 && Math.random() < waveCfg.bombProb) throwBomb(bot);
   } else if (!bot.swimming) {
     bot.aimX = moveDx;
     bot.aimZ = moveDz;
-    if (bot.fireCooldown <= 0 && Math.random() < 0.6) fireWeapon(bot);
+    if (bot.fireCooldown <= 0 && Math.random() < 0.45) fireWeapon(bot);
   }
 
-  if (bot.special >= 100 && targetEnemy) triggerSpecial(bot);
+  if (bot.special >= 100 && targetEnemy && hasLOS) triggerSpecial(bot);
 
   return { mx: moveDx, mz: moveDz };
 }
@@ -890,9 +949,12 @@ function update(dt) {
     }
   }
 
-  // Update Liquid Paint Projectiles (real fluid arc + splash on impact)
+  // Update Liquid Paint Projectiles with Swept Wall/Obstacle Blocking FIRST!
   for (let i = projectiles.length - 1; i >= 0; i--) {
     const pr = projectiles[i];
+    const prevX = pr.x;
+    const prevY = pr.y;
+    const prevZ = pr.z;
     pr.life -= dt;
     pr.vy -= 26 * dt;
     pr.x += pr.vx * dt;
@@ -902,39 +964,47 @@ function update(dt) {
     pr.mesh.lookAt(pr.x + pr.vx, pr.y + pr.vy, pr.z + pr.vz);
 
     let hit = false;
-    // Hit enemy (splashes paint on enemy AND onto floor under them!)
+    // 1. Check swept collision against walls/shipping containers/decks FIRST
+    const wallHit = arena.segmentHitsObstacle(prevX, prevY, prevZ, pr.x, pr.y, pr.z);
+
+    // 2. Check enemy hit ONLY if not blocked by a wall closer than the enemy!
     for (const p of players) {
       if (p.team !== pr.team && p.respawnTimer <= 0) {
-        if (Math.hypot(p.x - pr.x, p.z - pr.z) < 1.15 && pr.y >= p.y - 0.1 && pr.y <= p.y + 2.2) {
-          damageActor(p, pr.damage, pr.owner);
-          pr.owner.special = Math.min(100, pr.owner.special + 10);
-          arena.splatInk(p.x, p.z, pr.paintRadius * 0.9, pr.team);
-          spawnSplash(pr.x, pr.y, pr.z, TEAM_COLORS[pr.team].hex, 7);
-          hit = true;
-          break;
+        if (Math.hypot(p.x - pr.x, p.z - pr.z) < 1.1 && pr.y >= p.y - 0.1 && pr.y <= p.y + 2.2) {
+          // Verify enemy isn't behind the wall hit
+          const distToEnemy = Math.hypot(p.x - prevX, p.z - prevZ);
+          const distToWall = wallHit ? Math.hypot(wallHit.x - prevX, wallHit.z - prevZ) : Infinity;
+          if (distToEnemy <= distToWall + 0.15 && arena.hasLineOfSight(prevX, prevY, prevZ, p.x, p.y + 1.0, p.z)) {
+            damageActor(p, pr.damage, pr.owner);
+            pr.owner.special = Math.min(100, pr.owner.special + 10);
+            arena.splatInk(p.x, p.z, pr.paintRadius * 0.9, pr.team);
+            spawnSplash(pr.x, pr.y, pr.z, TEAM_COLORS[pr.team].hex, 7);
+            hit = true;
+            break;
+          }
         }
       }
     }
 
-    // Hit shipping container / obstacle (exact impact UV splat + liquid drip!)
-    if (!hit) {
-      for (const ob of arena.obstacles) {
-        if (pr.x >= ob.minX && pr.x <= ob.maxX && pr.z >= ob.minZ && pr.z <= ob.maxZ && pr.y <= ob.h) {
-          arena.splatInk(pr.x, pr.z, pr.paintRadius * 0.9, pr.team);
-          arena.splatObstacleAt(ob, pr.x, pr.y, pr.z, pr.team);
-          spawnSplash(pr.x, pr.y, pr.z, TEAM_COLORS[pr.team].hex, 5);
-          hit = true;
-          break;
-        }
+    // 3. Apply wall/container hit if projectile struck an obstacle
+    if (!hit && wallHit) {
+      arena.splatInk(wallHit.x, wallHit.z, pr.paintRadius * 0.9, pr.team);
+      if (wallHit.ob) {
+        arena.splatObstacleAt(wallHit.ob, wallHit.x, wallHit.y, wallHit.z, pr.team);
       }
+      spawnSplash(wallHit.x, wallHit.y, wallHit.z, TEAM_COLORS[pr.team].hex, 5);
+      hit = true;
     }
 
-    // Hit floor or wall or expire
+    // 4. Hit floor, arena boundary wall, or expire
+    const floorAtPr = arena.getFloorHeightAt(pr.x, pr.z);
     if (
       !hit &&
-      (pr.y <= 0.1 || pr.life <= 0 || Math.abs(pr.x) >= ARENA_HALF || Math.abs(pr.z) >= ARENA_HALF)
+      (pr.y <= floorAtPr + 0.1 || pr.life <= 0 || Math.abs(pr.x) >= ARENA_HALF || Math.abs(pr.z) >= ARENA_HALF)
     ) {
-      arena.splatInk(pr.x, pr.z, pr.paintRadius, pr.team);
+      const clampX = Math.max(-ARENA_HALF + 0.4, Math.min(ARENA_HALF - 0.4, pr.x));
+      const clampZ = Math.max(-ARENA_HALF + 0.4, Math.min(ARENA_HALF - 0.4, pr.z));
+      arena.splatInk(clampX, clampZ, pr.paintRadius, pr.team);
       pr.owner.special = Math.min(100, pr.owner.special + 2.5);
       if (pr.owner.isHuman) sound.splash();
       hit = true;
@@ -991,12 +1061,15 @@ function update(dt) {
     }
   }
 
-  // 3rd-Person Over-the-Shoulder Camera with Firing Recoil, Shake & FOV Punch
+  // 3rd-Person Over-the-Shoulder Camera with Swim-Form Zoom-Out, Firing Recoil & Shake
+  const isHumanSwimming = humanPlayer.swimming && arena.getInkAt(humanPlayer.x, humanPlayer.z) === humanPlayer.team;
+  swimCamBlend += ((isHumanSwimming ? 1 : 0) - swimCamBlend) * Math.min(1, dt * 6.5);
+
   camRecoilPitch = Math.max(0, camRecoilPitch - dt * 0.14);
   camShake = Math.max(0, camShake - dt * 1.4);
   camFovOffset = Math.max(0, camFovOffset - dt * 16);
 
-  const effectiveFov = BASE_FOV + camFovOffset;
+  const effectiveFov = BASE_FOV + swimCamBlend * 11 + camFovOffset;
   if (Math.abs(camera.fov - effectiveFov) > 0.05) {
     camera.fov = effectiveFov;
     camera.updateProjectionMatrix();
@@ -1008,9 +1081,9 @@ function update(dt) {
   const rx = -Math.sin(camYaw);
   const rz = Math.cos(camYaw);
 
-  const camDist = 6.2;
-  const shoulderOffset = 0.85;
-  const camHeight = 3.0 - Math.sin(effPitch) * 2.4;
+  const camDist = 6.2 + swimCamBlend * 2.5;
+  const shoulderOffset = 0.85 * (1 - swimCamBlend * 0.45);
+  const camHeight = 3.0 + swimCamBlend * 1.0 - Math.sin(effPitch) * 2.4;
 
   const targetCamX = Math.max(-ARENA_HALF + 0.6, Math.min(ARENA_HALF - 0.6, humanPlayer.x - fx * camDist + rx * shoulderOffset));
   const targetCamZ = Math.max(-ARENA_HALF + 0.6, Math.min(ARENA_HALF - 0.6, humanPlayer.z - fz * camDist + rz * shoulderOffset));
@@ -1035,7 +1108,7 @@ function update(dt) {
     const w = WEAPONS[humanPlayer.weapon];
     const maxRange = w.speed * w.rangeTime;
 
-    // 1. Check if crosshair ray passes near an alive enemy (shooter target lock!)
+    // 1. Check if crosshair ray passes near an alive enemy WITH clear Line-of-Sight (never lock through walls!)
     let bestT = maxRange;
     const ray = aimRaycaster.ray;
     for (const p of players) {
@@ -1045,7 +1118,11 @@ function update(dt) {
       const distToPlayer = Math.hypot(p.x - humanPlayer.x, p.z - humanPlayer.z);
       if (distToPlayer > maxRange + 2) continue;
       const rayDist = ray.distanceToPoint(center);
-      if (rayDist < 1.35 && distToCam < bestT + 8) {
+      if (
+        rayDist < 1.35 &&
+        distToCam < bestT + 8 &&
+        arena.hasLineOfSight(humanPlayer.x, humanPlayer.y + 1.0, humanPlayer.z, p.x, p.y + 1.0, p.z)
+      ) {
         bestT = distToCam;
         lockedEnemy = p;
       }
@@ -1396,8 +1473,109 @@ btnRewardAd.addEventListener('click', async () => {
   }
 });
 
-document.getElementById('btn-play').addEventListener('click', () => {
+// Gyroscope Aiming (Landscape DeviceMotion + DeviceOrientation fallback)
+let gyroListenerBound = false;
+let lastGyroTime = 0;
+let lastOrientAlpha = null;
+let lastOrientGamma = null;
+let gotRotationRate = false;
+
+btnGyro.classList.toggle('active', gyroEnabled);
+
+async function initGyroSensors() {
+  if (gyroListenerBound) return;
+  try {
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+      const res = await DeviceMotionEvent.requestPermission();
+      if (res !== 'granted') return;
+    }
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      await DeviceOrientationEvent.requestPermission().catch(() => {});
+    }
+  } catch {}
+
+  gyroListenerBound = true;
+
+  window.addEventListener('devicemotion', (e) => {
+    if (!gyroEnabled || mode !== 'playing') {
+      lastGyroTime = 0;
+      return;
+    }
+    const rr = e.rotationRate;
+    if (!rr || (rr.alpha === null && rr.beta === null && rr.gamma === null)) return;
+    const now = performance.now();
+    if (!lastGyroTime) {
+      lastGyroTime = now;
+      return;
+    }
+    const dt = Math.min(0.05, (now - lastGyroTime) / 1000);
+    lastGyroTime = now;
+
+    const b = rr.beta || 0;
+    const a = rr.alpha || 0;
+    const g = rr.gamma || 0;
+    if (Math.abs(a) + Math.abs(b) + Math.abs(g) > 0.01) gotRotationRate = true;
+
+    const angle = (window.screen && window.screen.orientation && window.screen.orientation.angle) || window.orientation || 90;
+    const sign = (angle === 270 || angle === -90) ? -1 : 1;
+
+    // Landscape yaw uses rotation around short-axis (beta) + flat-table Z-axis (alpha)
+    const yawRate = b * sign + a * 0.45;
+    const pitchRate = g * sign;
+
+    const deadzone = 1.6; // deg/s deadzone to prevent drift
+    const degToRad = Math.PI / 180;
+    const sens = 1.35;
+
+    if (Math.abs(yawRate) > deadzone) {
+      const dYaw = Math.max(-0.15, Math.min(0.15, -yawRate * degToRad * dt * sens));
+      camYaw += dYaw;
+    }
+    if (Math.abs(pitchRate) > deadzone) {
+      const dPitch = Math.max(-0.1, Math.min(0.1, pitchRate * degToRad * dt * sens));
+      camPitch = Math.max(-0.65, Math.min(0.28, camPitch + dPitch));
+    }
+  });
+
+  window.addEventListener('deviceorientation', (e) => {
+    if (!gyroEnabled || mode !== 'playing' || gotRotationRate) {
+      lastOrientAlpha = null;
+      lastOrientGamma = null;
+      return;
+    }
+    if (e.alpha === null || e.gamma === null) return;
+    if (lastOrientAlpha === null) {
+      lastOrientAlpha = e.alpha;
+      lastOrientGamma = e.gamma;
+      return;
+    }
+    let dAlpha = e.alpha - lastOrientAlpha;
+    if (dAlpha > 180) dAlpha -= 360;
+    if (dAlpha < -180) dAlpha += 360;
+    const dGamma = e.gamma - lastOrientGamma;
+    lastOrientAlpha = e.alpha;
+    lastOrientGamma = e.gamma;
+
+    const degToRad = Math.PI / 180;
+    if (Math.abs(dAlpha) > 0.08 && Math.abs(dAlpha) < 25) {
+      camYaw -= dAlpha * degToRad * 1.35;
+    }
+    if (Math.abs(dGamma) > 0.08 && Math.abs(dGamma) < 25) {
+      camPitch = Math.max(-0.65, Math.min(0.28, camPitch + dGamma * degToRad * 1.1));
+    }
+  });
+}
+
+btnGyro.addEventListener('click', async () => {
   sound.unlock();
+  gyroEnabled = !gyroEnabled;
+  btnGyro.classList.toggle('active', gyroEnabled);
+  if (gyroEnabled) await initGyroSensors();
+});
+
+document.getElementById('btn-play').addEventListener('click', async () => {
+  sound.unlock();
+  if (gyroEnabled) await initGyroSensors();
   startMatch();
 });
 document.getElementById('btn-rematch').addEventListener('click', () => {

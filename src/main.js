@@ -433,6 +433,7 @@ function throwBomb(actor) {
   mesh.position.set(actor.x, actor.y + 1.2, actor.z);
   scene.add(mesh);
 
+  const pitchAim = actor.isHuman ? Math.max(-0.5, Math.min(0.42, camPitch)) : 0.25;
   bombs.push({
     mesh,
     owner: actor,
@@ -440,9 +441,9 @@ function throwBomb(actor) {
     x: actor.x,
     y: actor.y + 1.2,
     z: actor.z,
-    vx: actor.aimX * 16,
-    vy: 9.5,
-    vz: actor.aimZ * 16,
+    vx: actor.aimX * 17,
+    vy: 8.5 + Math.sin(pitchAim) * 9,
+    vz: actor.aimZ * 17,
     fuse: 1.15,
   });
 }
@@ -807,8 +808,8 @@ function update(dt) {
       // Arrow Left/Right can also turn camera on desktop
       if (keys.has('ArrowLeft')) camYaw -= 2.2 * dt;
       if (keys.has('ArrowRight')) camYaw += 2.2 * dt;
-      if (keys.has('ArrowUp')) camPitch = Math.min(0.28, camPitch + 1.4 * dt);
-      if (keys.has('ArrowDown')) camPitch = Math.max(-0.65, camPitch - 1.4 * dt);
+      if (keys.has('ArrowUp')) camPitch = Math.min(0.42, camPitch + 1.4 * dt);
+      if (keys.has('ArrowDown')) camPitch = Math.max(-0.68, camPitch - 1.4 * dt);
 
       const fx = Math.cos(camYaw);
       const fz = Math.sin(camYaw);
@@ -885,6 +886,8 @@ function update(dt) {
       lowHpSplatsEl.classList.toggle('hidden', p.hp >= p.maxHp * 0.42);
     }
 
+    const prevBotX = p.x;
+    const prevBotZ = p.z;
     p.x += mx * speed * dt;
     p.z += mz * speed * dt;
 
@@ -909,6 +912,20 @@ function update(dt) {
     }
 
     arena.resolveEntityCollision(p, 0.75);
+
+    // If a bot is blocked by a container/wall, steer around it and hop
+    if (!p.isHuman && Math.hypot(mx, mz) > 0.2) {
+      const moved = Math.hypot(p.x - prevBotX, p.z - prevBotZ);
+      if (moved < speed * dt * 0.28) {
+        p.flankSign = -p.flankSign;
+        p.strafeDir = -p.strafeDir;
+        p.botStateTimer = 0;
+        if (p.grounded && Math.random() < 0.35) {
+          p.vy = 9.0;
+          p.grounded = false;
+        }
+      }
+    }
 
     // Paint subtle trail ONLY on neutral ink
     if (inkUnder === 0 && Math.hypot(mx, mz) > 0.2 && p.grounded && Math.random() < 0.14) {
@@ -1016,16 +1033,37 @@ function update(dt) {
     }
   }
 
-  // Update Ink Bombs
+  // Update Ink Bombs (with swept obstacle & arena boundary bounce)
   for (let i = bombs.length - 1; i >= 0; i--) {
     const b = bombs[i];
+    const prevBx = b.x;
+    const prevBy = b.y;
+    const prevBz = b.z;
     b.fuse -= dt;
     b.vy -= 22 * dt;
     b.x += b.vx * dt;
     b.y += b.vy * dt;
     b.z += b.vz * dt;
-    if (b.y < 0.35) {
-      b.y = 0.35;
+
+    const bombWall = arena.segmentHitsObstacle(prevBx, prevBy, prevBz, b.x, b.y, b.z);
+    if (bombWall) {
+      b.x = prevBx;
+      b.z = prevBz;
+      b.vx *= -0.45;
+      b.vz *= -0.45;
+    }
+    if (Math.abs(b.x) >= ARENA_HALF - 0.5) {
+      b.x = Math.sign(b.x) * (ARENA_HALF - 0.5);
+      b.vx *= -0.5;
+    }
+    if (Math.abs(b.z) >= ARENA_HALF - 0.5) {
+      b.z = Math.sign(b.z) * (ARENA_HALF - 0.5);
+      b.vz *= -0.5;
+    }
+
+    const floorB = arena.getFloorHeightAt(b.x, b.z) + 0.35;
+    if (b.y < floorB) {
+      b.y = floorB;
       b.vy *= -0.4;
       b.vx *= 0.6;
       b.vz *= 0.6;
@@ -1075,7 +1113,7 @@ function update(dt) {
     camera.updateProjectionMatrix();
   }
 
-  const effPitch = Math.max(-0.65, Math.min(0.32, camPitch + camRecoilPitch));
+  const effPitch = Math.max(-0.68, Math.min(0.42, camPitch + camRecoilPitch));
   const fx = Math.cos(camYaw);
   const fz = Math.sin(camYaw);
   const rx = -Math.sin(camYaw);
@@ -1089,26 +1127,25 @@ function update(dt) {
   const targetCamZ = Math.max(-ARENA_HALF + 0.6, Math.min(ARENA_HALF - 0.6, humanPlayer.z - fz * camDist + rz * shoulderOffset));
   const targetCamY = Math.max(1.2, humanPlayer.y + camHeight);
 
-  const shakeX = (Math.random() - 0.5) * camShake;
-  const shakeY = (Math.random() - 0.5) * camShake;
+  // Move camera cleanly FIRST (without random shake) so raycast aiming never jitters!
+  camera.position.x += (targetCamX - camera.position.x) * Math.min(1, dt * 24);
+  camera.position.y += (targetCamY - camera.position.y) * Math.min(1, dt * 24);
+  camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, dt * 24);
 
-  camera.position.x += (targetCamX - camera.position.x) * Math.min(1, dt * 14) + shakeX;
-  camera.position.y += (targetCamY - camera.position.y) * Math.min(1, dt * 14) + shakeY;
-  camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, dt * 14);
-
-  const lookX = humanPlayer.x + fx * 10 + rx * 0.4 + shakeX * 0.5;
-  const lookY = humanPlayer.y + 1.45 + Math.sin(effPitch) * 7.5 + shakeY * 0.5;
-  const lookZ = humanPlayer.z + fz * 10 + rz * 0.4;
+  const lookX = humanPlayer.x + fx * 12 + rx * 0.4;
+  const lookY = humanPlayer.y + 1.45 + Math.sin(effPitch) * 11.0;
+  const lookZ = humanPlayer.z + fz * 12 + rz * 0.4;
   camera.lookAt(lookX, lookY, lookZ);
+  camera.updateMatrixWorld();
 
-  // Update 3D Aim Reticle & Target Lock from center crosshair
+  // Update 3D Aim Reticle & Target Lock from center crosshair (synced 1:1 with camera!)
   lockedEnemy = null;
   if (humanPlayer.respawnTimer <= 0 && !humanPlayer.swimming) {
     aimRaycaster.setFromCamera(crosshairNDC, camera);
     const w = WEAPONS[humanPlayer.weapon];
     const maxRange = w.speed * w.rangeTime;
 
-    // 1. Check if crosshair ray passes near an alive enemy WITH clear Line-of-Sight (never lock through walls!)
+    // 1. Check if crosshair ray passes near an alive enemy WITH clear Line-of-Sight
     let bestT = maxRange;
     const ray = aimRaycaster.ray;
     for (const p of players) {
@@ -1132,32 +1169,37 @@ function update(dt) {
       aimTargetPt.set(lockedEnemy.x, lockedEnemy.y + 1.0, lockedEnemy.z);
       crosshairEl.classList.add('locked');
       aimReticle.material.color.setHex(0xef4444);
-      aimReticle.position.set(lockedEnemy.x, 0.1, lockedEnemy.z);
+      aimReticle.position.set(lockedEnemy.x, lockedEnemy.y + 0.1, lockedEnemy.z);
       aimReticle.visible = true;
     } else {
+      crosshairEl.classList.remove('locked');
+      aimReticle.material.color.setHex(0xfef08a);
       const obHits = aimRaycaster.intersectObjects(obstacleMeshes, false);
       const hasObHit = obHits.length > 0 && obHits[0].distance <= maxRange + 8;
       if (hasObHit) {
         aimTargetPt.copy(obHits[0].point);
-        crosshairEl.classList.remove('locked');
-        aimReticle.material.color.setHex(0xfef08a);
-        aimReticle.position.set(aimTargetPt.x, 0.08, aimTargetPt.z);
-        aimReticle.visible = true;
-      } else if (aimRaycaster.ray.intersectPlane(aimGroundPlane, aimTargetPt)) {
-        crosshairEl.classList.remove('locked');
-        aimReticle.material.color.setHex(0xfef08a);
-        const dx = aimTargetPt.x - humanPlayer.x;
-        const dz = aimTargetPt.z - humanPlayer.z;
-        const dist = Math.hypot(dx, dz);
-        if (dist > maxRange) {
-          aimTargetPt.x = humanPlayer.x + (dx / dist) * maxRange;
-          aimTargetPt.z = humanPlayer.z + (dz / dist) * maxRange;
+      } else {
+        const hitGround = aimRaycaster.ray.intersectPlane(aimGroundPlane, aimTargetPt);
+        const groundDist = hitGround ? Math.hypot(aimTargetPt.x - humanPlayer.x, aimTargetPt.z - humanPlayer.z) : Infinity;
+        if (!hitGround || groundDist > maxRange) {
+          // Aiming above horizon or past maxRange -> project forward along crosshair ray!
+          const origin = new THREE.Vector3(humanPlayer.x, humanPlayer.y + 1.0, humanPlayer.z);
+          aimTargetPt.copy(ray.origin).addScaledVector(ray.direction, maxRange + 6);
+          const dx = aimTargetPt.x - origin.x;
+          const dy = aimTargetPt.y - origin.y;
+          const dz = aimTargetPt.z - origin.z;
+          const dLen = Math.hypot(dx, dy, dz) || 1;
+          aimTargetPt.set(
+            origin.x + (dx / dLen) * maxRange,
+            Math.max(0.15, origin.y + (dy / dLen) * maxRange),
+            origin.z + (dz / dLen) * maxRange
+          );
         }
-        aimTargetPt.x = Math.max(-ARENA_HALF + 0.5, Math.min(ARENA_HALF - 0.5, aimTargetPt.x));
-        aimTargetPt.z = Math.max(-ARENA_HALF + 0.5, Math.min(ARENA_HALF - 0.5, aimTargetPt.z));
-        aimReticle.position.set(aimTargetPt.x, 0.08, aimTargetPt.z);
-        aimReticle.visible = true;
       }
+      aimTargetPt.x = Math.max(-ARENA_HALF + 0.5, Math.min(ARENA_HALF - 0.5, aimTargetPt.x));
+      aimTargetPt.z = Math.max(-ARENA_HALF + 0.5, Math.min(ARENA_HALF - 0.5, aimTargetPt.z));
+      aimReticle.position.set(aimTargetPt.x, Math.max(0.08, aimTargetPt.y), aimTargetPt.z);
+      aimReticle.visible = true;
     }
 
     const posAttr = aimLine.geometry.attributes.position;
@@ -1169,6 +1211,15 @@ function update(dt) {
     crosshairEl.classList.remove('locked');
     aimReticle.visible = false;
     aimLine.visible = false;
+  }
+
+  // Apply firing/hit camera shake AFTER aim raycast so aiming stays rock-steady!
+  if (camShake > 0.002) {
+    const shakeX = (Math.random() - 0.5) * camShake;
+    const shakeY = (Math.random() - 0.5) * camShake;
+    camera.position.x += shakeX;
+    camera.position.y += shakeY;
+    camera.lookAt(lookX + shakeX * 0.5, lookY + shakeY * 0.5, lookZ);
   }
 
   territorySyncTimer += dt;
@@ -1345,7 +1396,7 @@ btnFire.addEventListener('pointermove', (e) => {
   fireLastX = e.clientX;
   fireLastY = e.clientY;
   camYaw += dx * 0.007;
-  camPitch = Math.max(-0.65, Math.min(0.28, camPitch - dy * 0.005));
+  camPitch = Math.max(-0.68, Math.min(0.42, camPitch - dy * 0.005));
 });
 
 const endFire = (e) => {
@@ -1387,14 +1438,14 @@ canvas.addEventListener('pointermove', (e) => {
   if (e.pointerType === 'mouse') {
     if (document.pointerLockElement === canvas) {
       camYaw += e.movementX * 0.0045;
-      camPitch = Math.max(-0.65, Math.min(0.28, camPitch - e.movementY * 0.0035));
+      camPitch = Math.max(-0.68, Math.min(0.42, camPitch - e.movementY * 0.0035));
     } else if (e.buttons === 1) {
       const dx = e.clientX - lookLastX;
       const dy = e.clientY - lookLastY;
       lookLastX = e.clientX;
       lookLastY = e.clientY;
       camYaw += dx * 0.0055;
-      camPitch = Math.max(-0.65, Math.min(0.28, camPitch - dy * 0.004));
+      camPitch = Math.max(-0.68, Math.min(0.42, camPitch - dy * 0.004));
     }
   } else if (e.pointerId === lookPointerId) {
     const dx = e.clientX - lookLastX;
@@ -1402,7 +1453,7 @@ canvas.addEventListener('pointermove', (e) => {
     lookLastX = e.clientX;
     lookLastY = e.clientY;
     camYaw += dx * 0.0065;
-    camPitch = Math.max(-0.65, Math.min(0.28, camPitch - dy * 0.0045));
+    camPitch = Math.max(-0.68, Math.min(0.42, camPitch - dy * 0.0045));
   }
 });
 
@@ -1473,95 +1524,79 @@ btnRewardAd.addEventListener('click', async () => {
   }
 });
 
-// Gyroscope Aiming (Landscape DeviceMotion + DeviceOrientation fallback)
+// 3D Quaternion Gyroscope Aiming (works smoothly in all directions: left/right AND up/down!)
 let gyroListenerBound = false;
-let lastGyroTime = 0;
-let lastOrientAlpha = null;
-let lastOrientGamma = null;
-let gotRotationRate = false;
+let prevPhoneYaw = null;
+let prevPhonePitch = null;
+const gyroZee = new THREE.Vector3(0, 0, 1);
+const gyroEuler = new THREE.Euler();
+const gyroQ0 = new THREE.Quaternion();
+const gyroQ1 = new THREE.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5)); // -PI/2 around X
+const gyroQuat = new THREE.Quaternion();
+const gyroDir = new THREE.Vector3();
 
 btnGyro.classList.toggle('active', gyroEnabled);
 
 async function initGyroSensors() {
   if (gyroListenerBound) return;
   try {
-    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
-      const res = await DeviceMotionEvent.requestPermission();
-      if (res !== 'granted') return;
-    }
     if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-      await DeviceOrientationEvent.requestPermission().catch(() => {});
+      const res = await DeviceOrientationEvent.requestPermission();
+      if (res !== 'granted') return;
     }
   } catch {}
 
   gyroListenerBound = true;
 
-  window.addEventListener('devicemotion', (e) => {
-    if (!gyroEnabled || mode !== 'playing') {
-      lastGyroTime = 0;
-      return;
-    }
-    const rr = e.rotationRate;
-    if (!rr || (rr.alpha === null && rr.beta === null && rr.gamma === null)) return;
-    const now = performance.now();
-    if (!lastGyroTime) {
-      lastGyroTime = now;
-      return;
-    }
-    const dt = Math.min(0.05, (now - lastGyroTime) / 1000);
-    lastGyroTime = now;
-
-    const b = rr.beta || 0;
-    const a = rr.alpha || 0;
-    const g = rr.gamma || 0;
-    if (Math.abs(a) + Math.abs(b) + Math.abs(g) > 0.01) gotRotationRate = true;
-
-    const angle = (window.screen && window.screen.orientation && window.screen.orientation.angle) || window.orientation || 90;
-    const sign = (angle === 270 || angle === -90) ? -1 : 1;
-
-    // Landscape yaw uses rotation around short-axis (beta) + flat-table Z-axis (alpha)
-    const yawRate = b * sign + a * 0.45;
-    const pitchRate = g * sign;
-
-    const deadzone = 1.6; // deg/s deadzone to prevent drift
-    const degToRad = Math.PI / 180;
-    const sens = 1.35;
-
-    if (Math.abs(yawRate) > deadzone) {
-      const dYaw = Math.max(-0.15, Math.min(0.15, -yawRate * degToRad * dt * sens));
-      camYaw += dYaw;
-    }
-    if (Math.abs(pitchRate) > deadzone) {
-      const dPitch = Math.max(-0.1, Math.min(0.1, pitchRate * degToRad * dt * sens));
-      camPitch = Math.max(-0.65, Math.min(0.28, camPitch + dPitch));
-    }
-  });
-
   window.addEventListener('deviceorientation', (e) => {
-    if (!gyroEnabled || mode !== 'playing' || gotRotationRate) {
-      lastOrientAlpha = null;
-      lastOrientGamma = null;
+    if (!gyroEnabled || mode !== 'playing' || e.alpha === null || e.beta === null || e.gamma === null) {
+      prevPhoneYaw = null;
+      prevPhonePitch = null;
       return;
     }
-    if (e.alpha === null || e.gamma === null) return;
-    if (lastOrientAlpha === null) {
-      lastOrientAlpha = e.alpha;
-      lastOrientGamma = e.gamma;
-      return;
-    }
-    let dAlpha = e.alpha - lastOrientAlpha;
-    if (dAlpha > 180) dAlpha -= 360;
-    if (dAlpha < -180) dAlpha += 360;
-    const dGamma = e.gamma - lastOrientGamma;
-    lastOrientAlpha = e.alpha;
-    lastOrientGamma = e.gamma;
 
     const degToRad = Math.PI / 180;
-    if (Math.abs(dAlpha) > 0.08 && Math.abs(dAlpha) < 25) {
-      camYaw -= dAlpha * degToRad * 1.35;
+    const alpha = e.alpha * degToRad;
+    const beta = e.beta * degToRad;
+    const gamma = e.gamma * degToRad;
+    const screenAngle = ((window.screen && window.screen.orientation && window.screen.orientation.angle) || window.orientation || 90) * degToRad;
+
+    // Three.js DeviceOrientationControls exact quaternion math (gimbal-lock free!)
+    gyroEuler.set(beta, alpha, -gamma, 'YXZ');
+    gyroQuat.setFromEuler(gyroEuler);
+    gyroQuat.multiply(gyroQ1);
+    gyroQuat.multiply(gyroQ0.setFromAxisAngle(gyroZee, -screenAngle));
+
+    gyroDir.set(0, 0, -1).applyQuaternion(gyroQuat);
+    const phoneYaw = Math.atan2(gyroDir.x, -gyroDir.z);
+    const phonePitch = Math.asin(Math.max(-0.98, Math.min(0.98, gyroDir.y)));
+
+    if (prevPhoneYaw === null) {
+      prevPhoneYaw = phoneYaw;
+      prevPhonePitch = phonePitch;
+      return;
     }
-    if (Math.abs(dGamma) > 0.08 && Math.abs(dGamma) < 25) {
-      camPitch = Math.max(-0.65, Math.min(0.28, camPitch + dGamma * degToRad * 1.1));
+
+    let dYaw = phoneYaw - prevPhoneYaw;
+    if (dYaw > Math.PI) dYaw -= Math.PI * 2;
+    if (dYaw < -Math.PI) dYaw += Math.PI * 2;
+    const dPitch = phonePitch - prevPhonePitch;
+
+    prevPhoneYaw = phoneYaw;
+    prevPhonePitch = phonePitch;
+
+    // Ignore orientation jumps > 25 deg in a single frame
+    if (Math.abs(dYaw) > 0.45 || Math.abs(dPitch) > 0.45) return;
+
+    const deadzone = 0.0008;
+    const yawSens = 0.95;
+    const pitchSens = 1.15;
+
+    if (Math.abs(dYaw) > deadzone) {
+      camYaw += dYaw * yawSens;
+    }
+    if (Math.abs(dPitch) > deadzone) {
+      camPitch = Math.max(-0.68, Math.min(0.42, camPitch + dPitch * pitchSens));
     }
   });
 }

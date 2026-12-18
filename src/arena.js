@@ -8,12 +8,52 @@ const GRID_RES = 128;
 
 // Vibrant Splashout-style Hot Pink vs. Lime Green
 export const TEAM_COLORS = {
-  1: { hex: 0xec4899, css: '#ec4899', lightCss: '#fbcfe8', rimCss: '#9d174d', name: 'Pink' },
-  2: { hex: 0x22c55e, css: '#22c55e', lightCss: '#bbf7d0', rimCss: '#166534', name: 'Green' },
+  1: { hex: 0xff2e93, css: '#ff2e93', lightCss: '#fbcfe8', rimCss: '#9d174d', name: 'Pink' },
+  2: { hex: 0x22d35a, css: '#22d35a', lightCss: '#bbf7d0', rimCss: '#15803d', name: 'Green' },
 };
 
 export function createArena(scene) {
-  // 1. Splat Color Canvas + Raised Liquid BumpMap Canvas
+  // 0. Atmospheric Gradient Sky Dome + Glowing Sun Disc aligned with key light
+  const sunDir = new THREE.Vector3(42, 68, 32).normalize();
+  const skyGeo = new THREE.SphereGeometry(220, 24, 16);
+  const skyMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {
+      uTopColor: { value: new THREE.Color(0x0284c7) },
+      uMidColor: { value: new THREE.Color(0x38bdf8) },
+      uHorizonColor: { value: new THREE.Color(0xe0f2fe) },
+      uSunDir: { value: sunDir },
+    },
+    vertexShader: `
+      varying vec3 vWorldDir;
+      void main() {
+        vWorldDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uTopColor;
+      uniform vec3 uMidColor;
+      uniform vec3 uHorizonColor;
+      uniform vec3 uSunDir;
+      varying vec3 vWorldDir;
+      void main() {
+        vec3 d = normalize(vWorldDir);
+        float h = clamp(d.y, 0.0, 1.0);
+        vec3 sky = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.28, h));
+        sky = mix(sky, uTopColor, smoothstep(0.28, 0.85, h));
+        float sunAmt = max(dot(d, normalize(uSunDir)), 0.0);
+        sky += vec3(1.0, 0.92, 0.72) * pow(sunAmt, 14.0) * 0.48;
+        sky += vec3(1.0, 0.98, 0.88) * smoothstep(0.9965, 0.9992, sunAmt) * 1.1;
+        gl_FragColor = vec4(sky, 1.0);
+      }
+    `,
+  });
+  const skyDome = new THREE.Mesh(skyGeo, skyMat);
+  scene.add(skyDome);
+
+  // 1. Splat Color Canvas + Raised Liquid BumpMap + Wet RoughnessMap
   const splatCanvas = document.createElement('canvas');
   splatCanvas.width = SPLAT_RES;
   splatCanvas.height = SPLAT_RES;
@@ -24,14 +64,63 @@ export function createArena(scene) {
   bumpCanvas.height = BUMP_RES;
   const bumpCtx = bumpCanvas.getContext('2d');
 
+  const roughCanvas = document.createElement('canvas');
+  roughCanvas.width = BUMP_RES;
+  roughCanvas.height = BUMP_RES;
+  const roughCtx = roughCanvas.getContext('2d');
+
   const territoryGrid = new Uint8Array(GRID_RES * GRID_RES);
   const obstacleMeshes = [];
 
+  // Pool of real 3D raised glossy paint puddles (outer edge r=1,y=0 up to crown r=0,y=1 for outward +Y normals)
+  const MAX_MOUNDS = 520;
+  const puddlePts = [];
+  for (let i = 0; i <= 10; i++) {
+    const r = 1 - i / 10;
+    const h = Math.pow(Math.cos(r * Math.PI * 0.5), 1.65);
+    puddlePts.push(new THREE.Vector2(r, h));
+  }
+  const moundGeo = new THREE.LatheGeometry(puddlePts, 24);
+  const moundMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    roughness: 0.05,
+    metalness: 0.03,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+  });
+  const moundInst = new THREE.InstancedMesh(moundGeo, moundMat, MAX_MOUNDS);
+  moundInst.receiveShadow = true;
+  moundInst.frustumCulled = false;
+  scene.add(moundInst);
+
+  const moundPool = [];
+  let moundCursor = 0;
+  const moundDummy = new THREE.Object3D();
+  const teamThreeColors = {
+    1: new THREE.Color(TEAM_COLORS[1].hex),
+    2: new THREE.Color(TEAM_COLORS[2].hex),
+  };
+
+  function clearMounds() {
+    moundPool.length = 0;
+    moundCursor = 0;
+    moundDummy.position.set(0, -10, 0);
+    moundDummy.scale.set(0, 0, 0);
+    moundDummy.updateMatrix();
+    for (let i = 0; i < MAX_MOUNDS; i++) {
+      moundInst.setMatrixAt(i, moundDummy.matrix);
+      moundInst.setColorAt(i, teamThreeColors[1]);
+    }
+    moundInst.instanceMatrix.needsUpdate = true;
+    if (moundInst.instanceColor) moundInst.instanceColor.needsUpdate = true;
+  }
+
   function resetSplat() {
     territoryGrid.fill(0);
-    splatCtx.fillStyle = '#cbd5e1';
+    // Bright sunlit harbor concrete deck
+    splatCtx.fillStyle = '#dde6f0';
     splatCtx.fillRect(0, 0, SPLAT_RES, SPLAT_RES);
-    splatCtx.strokeStyle = 'rgba(100, 116, 139, 0.32)';
+    splatCtx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
     splatCtx.lineWidth = 2;
     const step = SPLAT_RES / 16;
     for (let i = 0; i <= 16; i++) {
@@ -45,17 +134,30 @@ export function createArena(scene) {
     }
     splatTex.needsUpdate = true;
 
-    bumpCtx.fillStyle = '#404040';
+    bumpCtx.fillStyle = '#202020';
     bumpCtx.fillRect(0, 0, BUMP_RES, BUMP_RES);
     bumpTex.needsUpdate = true;
+
+    // Matte concrete baseline (high roughness = 216/255)
+    roughCtx.fillStyle = '#d8d8d8';
+    roughCtx.fillRect(0, 0, BUMP_RES, BUMP_RES);
+    roughTex.needsUpdate = true;
+
+    clearMounds();
 
     for (const ob of obstacleMeshes) {
       ob.ctx.fillStyle = ob.baseColor;
       ob.ctx.fillRect(0, 0, 256, 256);
-      ob.ctx.fillStyle = 'rgba(0,0,0,0.14)';
-      for (let x = 8; x < 256; x += 24) {
-        ob.ctx.fillRect(x, 0, 8, 256);
+      // Corrugated container ribs & highlight strips for crisp 3D depth
+      for (let x = 6; x < 256; x += 22) {
+        ob.ctx.fillStyle = 'rgba(0,0,0,0.18)';
+        ob.ctx.fillRect(x, 0, 6, 256);
+        ob.ctx.fillStyle = 'rgba(255,255,255,0.12)';
+        ob.ctx.fillRect(x + 6, 0, 3, 256);
       }
+      ob.ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ob.ctx.lineWidth = 8;
+      ob.ctx.strokeRect(4, 4, 248, 248);
       ob.tex.needsUpdate = true;
     }
   }
@@ -63,37 +165,41 @@ export function createArena(scene) {
   const splatTex = new THREE.CanvasTexture(splatCanvas);
   splatTex.colorSpace = THREE.SRGBColorSpace;
   const bumpTex = new THREE.CanvasTexture(bumpCanvas);
+  const roughTex = new THREE.CanvasTexture(roughCanvas);
 
-  // Pier Floor Mesh with 3D raised liquid paint bumpMap
+  // Pier Floor Mesh with matte concrete vs. ultra-glossy raised 3D liquid ink!
   const floorGeo = new THREE.PlaneGeometry(ARENA_SIZE, ARENA_SIZE);
   floorGeo.rotateX(-Math.PI / 2);
-  const floorMat = new THREE.MeshStandardMaterial({
+  const floorMat = new THREE.MeshPhysicalMaterial({
     map: splatTex,
     bumpMap: bumpTex,
-    bumpScale: 0.28,
-    roughness: 0.24,
-    metalness: 0.06,
+    bumpScale: 0.48,
+    roughnessMap: roughTex,
+    roughness: 1.0,
+    metalness: 0.04,
+    clearcoat: 0.45,
+    clearcoatRoughness: 0.12,
   });
   const floor = new THREE.Mesh(floorGeo, floorMat);
   floor.receiveShadow = true;
   scene.add(floor);
 
-  // Sparkling Ocean Water around the Harbor Pier
-  const oceanGeo = new THREE.PlaneGeometry(440, 440, 24, 24);
+  // Sparkling Ocean Water + Harbor White Foam Rim around the Pier
+  const oceanGeo = new THREE.PlaneGeometry(460, 460, 24, 24);
   oceanGeo.rotateX(-Math.PI / 2);
   const oceanMat = new THREE.MeshStandardMaterial({
-    color: 0x0284c7,
-    roughness: 0.14,
-    metalness: 0.22,
+    color: 0x0ea5e9,
+    roughness: 0.09,
+    metalness: 0.32,
   });
   const ocean = new THREE.Mesh(oceanGeo, oceanMat);
   ocean.position.y = -1.6;
   scene.add(ocean);
 
-  // Pier Concrete Rim & Support Pilings
+  // Pier Concrete Rim & Foam Ring
   const deckRim = new THREE.Mesh(
     new THREE.BoxGeometry(ARENA_SIZE + 2, 1.8, ARENA_SIZE + 2),
-    new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.7 })
+    new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.65 })
   );
   deckRim.position.y = -0.95;
   scene.add(deckRim);
@@ -392,6 +498,56 @@ export function createArena(scene) {
     }
   }
 
+  function place3DMound(wx, wz, radius, team) {
+    // Only spawn 3D puddles on flat deck level (avoid floating off sniper decks)
+    if (getFloorHeightAt(wx, wz) > 0.12) return;
+    const col = teamThreeColors[team];
+
+    // Recolor or replace any nearby existing 3D puddle covered by this new splash
+    for (let i = 0; i < moundPool.length; i++) {
+      const m = moundPool[i];
+      if (Math.hypot(m.x - wx, m.z - wz) < radius * 0.72) {
+        m.team = team;
+        moundInst.setColorAt(m.idx, col);
+        if (m.r < radius * 0.8) {
+          m.r = Math.min(2.3, radius * 0.72);
+          moundDummy.position.set(m.x, 0.005, m.z);
+          moundDummy.rotation.set(0, m.rot, 0);
+          moundDummy.scale.set(m.r * m.sx, Math.min(0.16, 0.065 + m.r * 0.032), m.r * m.sz);
+          moundDummy.updateMatrix();
+          moundInst.setMatrixAt(m.idx, moundDummy.matrix);
+        }
+        moundInst.instanceMatrix.needsUpdate = true;
+        if (moundInst.instanceColor) moundInst.instanceColor.needsUpdate = true;
+        return;
+      }
+    }
+
+    const idx = moundCursor;
+    moundCursor = (moundCursor + 1) % MAX_MOUNDS;
+    const r = Math.min(2.4, radius * 0.72);
+    const rot = Math.random() * Math.PI * 2;
+    const sx = 0.88 + Math.random() * 0.28;
+    const sz = 0.88 + Math.random() * 0.28;
+    const sy = Math.min(0.16, 0.065 + r * 0.032);
+
+    moundDummy.position.set(wx, 0.005, wz);
+    moundDummy.rotation.set(0, rot, 0);
+    moundDummy.scale.set(r * sx, sy, r * sz);
+    moundDummy.updateMatrix();
+    moundInst.setMatrixAt(idx, moundDummy.matrix);
+    moundInst.setColorAt(idx, col);
+    moundInst.instanceMatrix.needsUpdate = true;
+    if (moundInst.instanceColor) moundInst.instanceColor.needsUpdate = true;
+
+    const entry = { idx, x: wx, z: wz, r, rot, sx, sz, team };
+    if (moundPool.length < MAX_MOUNDS) {
+      moundPool.push(entry);
+    } else {
+      moundPool[idx] = entry;
+    }
+  }
+
   function splatInk(wx, wz, radius, team) {
     const { u, v } = worldToUV(wx, wz);
     const cx = u * SPLAT_RES;
@@ -399,20 +555,38 @@ export function createArena(scene) {
     const rPx = (radius / ARENA_SIZE) * SPLAT_RES;
     const tc = TEAM_COLORS[team];
 
-    drawOrganicBlob(splatCtx, cx, cy, rPx * 1.07, tc.rimCss);
-    drawOrganicBlob(splatCtx, cx, cy, rPx, tc.css);
+    // 3-layer shaded wet puddle (dark thick edge -> rich radial body -> glossy highlight)
+    drawOrganicBlob(splatCtx, cx, cy, rPx * 1.09, tc.rimCss);
+    const grad = splatCtx.createRadialGradient(cx - rPx * 0.22, cy - rPx * 0.22, rPx * 0.1, cx, cy, rPx * 1.15);
+    grad.addColorStop(0, tc.lightCss);
+    grad.addColorStop(0.28, tc.css);
+    grad.addColorStop(0.92, tc.css);
+    grad.addColorStop(1, tc.rimCss);
+    drawOrganicBlob(splatCtx, cx, cy, rPx, grad);
 
-    splatCtx.fillStyle = tc.lightCss;
+    splatCtx.fillStyle = 'rgba(255, 255, 255, 0.42)';
     splatCtx.beginPath();
-    splatCtx.ellipse(cx - rPx * 0.25, cy - rPx * 0.28, rPx * 0.34, rPx * 0.16, -0.5, 0, Math.PI * 2);
+    splatCtx.ellipse(cx - rPx * 0.26, cy - rPx * 0.3, rPx * 0.28, rPx * 0.12, -0.55, 0, Math.PI * 2);
     splatCtx.fill();
     splatTex.needsUpdate = true;
 
+    // Beveled radial bump dome height + wet low-roughness mask
     const bx = u * BUMP_RES;
     const by = v * BUMP_RES;
     const bPx = (radius / ARENA_SIZE) * BUMP_RES;
-    drawOrganicBlob(bumpCtx, bx, by, bPx, '#ffffff');
+    const bGrad = bumpCtx.createRadialGradient(bx, by, bPx * 0.1, bx, by, bPx * 1.15);
+    bGrad.addColorStop(0, '#ffffff');
+    bGrad.addColorStop(0.68, '#d4d4d4');
+    bGrad.addColorStop(1, '#585858');
+    drawOrganicBlob(bumpCtx, bx, by, bPx * 1.04, bGrad);
     bumpTex.needsUpdate = true;
+
+    drawOrganicBlob(roughCtx, bx, by, bPx * 1.04, '#141414');
+    roughTex.needsUpdate = true;
+
+    if (radius >= 1.1) {
+      place3DMound(wx, wz, radius, team);
+    }
 
     const gxCenter = Math.floor(u * GRID_RES);
     const gzCenter = Math.floor(v * GRID_RES);

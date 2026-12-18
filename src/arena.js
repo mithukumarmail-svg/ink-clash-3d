@@ -796,12 +796,33 @@ export function createArena(scene) {
     return segmentHitsObstacle(x1, y1, z1, x2, y2, z2) === null;
   }
 
+  function getTerritoryStats() {
+    let p1 = 0;
+    let p2 = 0;
+    const total = territoryGrid.length;
+    for (let i = 0; i < total; i++) {
+      const v = territoryGrid[i];
+      if (v === 1) p1++;
+      else if (v === 2) p2++;
+    }
+    return {
+      pinkPct: Math.round((p1 / total) * 100),
+      greenPct: Math.round((p2 / total) * 100),
+    };
+  }
+
+  function setGraphicsQuality(level) {
+    moundInst.visible = level !== 'low';
+  }
+
   return {
     obstacles,
     resetSplat,
     splatInk,
     splatObstacleAt,
     getInkAt,
+    getTerritoryStats,
+    setGraphicsQuality,
     getFloorHeightAt,
     checkJumpPad,
     updateEnvironment,

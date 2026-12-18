@@ -203,6 +203,20 @@ class SoundEngine {
     this._tone(660, 1180, 0.18, 'triangle', 0.15, 0.08);
   }
 
+  specialReady() {
+    this._tone(587, 880, 0.1, 'triangle', 0.13, 0);
+    this._tone(880, 1175, 0.14, 'sine', 0.14, 0.07);
+  }
+
+  countdown(isGo = false) {
+    if (isGo) {
+      this._tone(523, 1046, 0.18, 'triangle', 0.16, 0);
+      this._tone(784, 1318, 0.2, 'sine', 0.12, 0.05);
+    } else {
+      this._tone(440, 440, 0.11, 'triangle', 0.12, 0);
+    }
+  }
+
   wave() {
     this._tone(523, 784, 0.14, 'triangle', 0.12, 0);
     this._tone(659, 987, 0.18, 'triangle', 0.12, 0.12);

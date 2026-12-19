@@ -525,10 +525,10 @@ export function createArena(scene) {
     { x: 18, z: -5.5, w: 3.2, h: 2.5, d: 3.6, color: '#be123c' },
     { x: 18, z: 5.5, w: 3.2, h: 2.5, d: 3.6, color: '#0369a1' },
 
-    // Middle Lane: Centerpiece Stacked 2-Tier Container (Blue base + Orange top)
-    { x: 0, z: 0, w: 4.8, h: 5.2, d: 3.4, color: '#0369a1', topColor: '#ea580c' },
+    // Middle Lane: Centerpiece Stacked 2-Tier Container shielding the exact (0,0) Core Pedestal!
+    { x: 0, z: -4.4, w: 4.8, h: 5.2, d: 3.4, color: '#0369a1', topColor: '#ea580c' },
     // Mid-Flanks
-    { x: 0, z: -10.5, w: 2.8, h: 2.8, d: 4.6, color: '#ea580c' },
+    { x: 0, z: -11.5, w: 2.8, h: 2.8, d: 4.2, color: '#ea580c' },
     { x: 0, z: 10.5, w: 2.8, h: 2.8, d: 4.6, color: '#be123c' },
 
     // Spawn Concrete Half-Walls (with wide open center ramp at Z = -6.5 .. +6.5!)
@@ -689,13 +689,29 @@ export function createArena(scene) {
 
   resetSplat();
 
-  // Team Spawn Pads on elevated spawn platforms (-43.5 and +43.5)
+  // Glowing Center Core Pedestal at exact (0, 0)
+  const corePedestal = new THREE.Mesh(
+    new THREE.CylinderGeometry(2.1, 2.4, 0.14, 24),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x38bdf8, emissiveIntensity: 0.45, roughness: 0.3 })
+  );
+  corePedestal.position.set(0, 0.07, 0);
+  scene.add(corePedestal);
+
+  // Team Spawn Pads on elevated spawn platforms (-43.5 and +43.5) with glowing delivery rings
   const pinkPad = new THREE.Mesh(
     new THREE.CylinderGeometry(3.4, 3.6, 0.18, 28),
-    new THREE.MeshStandardMaterial({ color: 0xff2e93, emissive: 0xdb2777, emissiveIntensity: 0.55 })
+    new THREE.MeshStandardMaterial({ color: 0xff2e93, emissive: 0xdb2777, emissiveIntensity: 0.65 })
   );
   pinkPad.position.set(-43.5, 0.94, 0);
   scene.add(pinkPad);
+
+  const pinkBaseRing = new THREE.Mesh(
+    new THREE.RingGeometry(3.6, 4.15, 32),
+    new THREE.MeshBasicMaterial({ color: 0xf9a8d4, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+  );
+  pinkBaseRing.rotation.x = -Math.PI / 2;
+  pinkBaseRing.position.set(-43.5, 0.96, 0);
+  scene.add(pinkBaseRing);
 
   const greenPad = new THREE.Mesh(
     new THREE.CylinderGeometry(3.4, 3.6, 0.18, 28),
@@ -921,7 +937,7 @@ export function createArena(scene) {
     skyDome.position.set(x, y, z);
   }
 
-  function renderMinimap(mCtx, players) {
+  function renderMinimap(mCtx, players, core = null) {
     const w = mCtx.canvas.width;
     const h = mCtx.canvas.height;
     mCtx.fillStyle = '#1e293b';
@@ -980,6 +996,21 @@ export function createArena(scene) {
         mCtx.fill();
         mCtx.stroke();
       }
+    }
+
+    if (core && core.state !== 'waiting') {
+      const { u, v } = worldToUV(core.x, core.z);
+      const cx = u * w;
+      const cy = v * h;
+      mCtx.fillStyle = core.state === 'carried' && core.carrier
+        ? TEAM_COLORS[core.carrier.team].css
+        : (core.isGolden ? '#facc15' : '#ffffff');
+      mCtx.strokeStyle = '#0f172a';
+      mCtx.lineWidth = 2;
+      mCtx.beginPath();
+      mCtx.arc(cx, cy, 4.8, 0, Math.PI * 2);
+      mCtx.fill();
+      mCtx.stroke();
     }
   }
 

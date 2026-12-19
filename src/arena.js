@@ -155,12 +155,10 @@ export function createArena(scene) {
     puddlePts.push(new THREE.Vector2(r, h));
   }
   const moundGeo = new THREE.LatheGeometry(puddlePts, 24);
-  const moundMat = new THREE.MeshPhysicalMaterial({
+  const moundMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    roughness: 0.05,
-    metalness: 0.03,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
+    roughness: 0.18,
+    metalness: 0.06,
   });
   const moundInst = new THREE.InstancedMesh(moundGeo, moundMat, MAX_MOUNDS);
   moundInst.receiveShadow = true;
@@ -275,21 +273,19 @@ export function createArena(scene) {
 
   const splatTex = new THREE.CanvasTexture(splatCanvas);
   splatTex.colorSpace = THREE.SRGBColorSpace;
+  splatTex.anisotropy = 8;
   const bumpTex = new THREE.CanvasTexture(bumpCanvas);
   const roughTex = new THREE.CanvasTexture(roughCanvas);
+  roughTex.anisotropy = 8;
 
-  // Main Paintable Harbor Pier Deck (96m x 56m)
+  // Main Paintable Harbor Pier Deck (116m x 64m) — clean Standard PBR for identical mobile/desktop crispness!
   const floorGeo = new THREE.PlaneGeometry(ARENA_W, ARENA_D);
   floorGeo.rotateX(-Math.PI / 2);
-  const floorMat = new THREE.MeshPhysicalMaterial({
+  const floorMat = new THREE.MeshStandardMaterial({
     map: splatTex,
-    bumpMap: bumpTex,
-    bumpScale: 0.48,
     roughnessMap: roughTex,
     roughness: 1.0,
-    metalness: 0.04,
-    clearcoat: 0.45,
-    clearcoatRoughness: 0.12,
+    metalness: 0.05,
   });
   const floor = new THREE.Mesh(floorGeo, floorMat);
   floor.receiveShadow = true;
@@ -545,6 +541,7 @@ export function createArena(scene) {
     const octx = c.getContext('2d');
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
 
     const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35, metalness: 0.1 });
     const hMesh = ob.topColor ? ob.h * 0.52 : ob.h;

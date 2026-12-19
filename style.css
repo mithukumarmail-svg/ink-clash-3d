@@ -66,8 +66,8 @@ html, body {
 }
 
 .compact-pill {
-  padding: 4px 8px;
-  font-size: 11px;
+  padding: 5px 10px;
+  font-size: 12px;
 }
 
 .hp-bar-pill {
@@ -115,9 +115,9 @@ html, body {
 }
 
 .compact-icon {
-  width: 31px;
-  height: 31px;
-  font-size: 13px;
+  width: 34px;
+  height: 34px;
+  font-size: 14px;
 }
 
 .icon-btn.active {
@@ -410,14 +410,35 @@ html, body {
   position: absolute;
   top: 56px;
   left: max(12px, env(safe-area-inset-left));
-  width: 132px;
-  height: 78px;
+  width: 152px;
+  height: 88px;
   border-radius: 12px;
-  border: 2px solid rgba(255, 255, 255, 0.6);
-  background: rgba(15, 23, 42, 0.75);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4);
+  border: 2px solid rgba(255, 255, 255, 0.72);
+  background: rgba(15, 23, 42, 0.85);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
   pointer-events: none;
   z-index: 10;
+}
+
+.enemy-arrows {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 11;
+}
+
+.enemy-arrow {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  font-weight: 900;
+  color: #ef4444;
+  text-shadow: 0 0 6px #0f172a, 0 0 10px rgba(239, 68, 68, 0.9);
+  transform-origin: center center;
 }
 
 .damage-flash {
@@ -467,8 +488,8 @@ html, body {
 
 /* Dedicated Mobile Fire + Drag-to-Aim Button */
 .fire-pad-btn {
-  width: 88px;
-  height: 88px;
+  width: 96px;
+  height: 96px;
   border-radius: 50%;
   border: 3px solid rgba(186, 230, 253, 0.8);
   background: rgba(14, 165, 233, 0.78);
@@ -555,17 +576,19 @@ html, body {
   align-items: flex-end;
   gap: 14px;
   pointer-events: auto;
+  transform: scale(var(--btn-scale, 1));
+  transform-origin: bottom right;
 }
 
 .ability-arc {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
+  gap: 13px;
 }
 
 .abil-btn {
-  width: 64px;
-  height: 60px;
+  width: 68px;
+  height: 64px;
   border-radius: 16px;
   border: 2px solid rgba(255, 255, 255, 0.3);
   background: rgba(15, 23, 42, 0.76);

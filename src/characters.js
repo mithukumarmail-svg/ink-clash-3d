@@ -185,9 +185,17 @@ function buildDetectiveDuck(bodyPivot, leftFoot, rightFoot, isBoss, teamColor) {
   hatBrim.castShadow = true;
   bodyPivot.add(hatBrim);
 
-  const hatBand = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.35, 0.1, 16), hatBandMat);
+  const hatBandTeamMat = new THREE.MeshStandardMaterial({ color: teamColor, emissive: teamColor, emissiveIntensity: 0.25, roughness: 0.4 });
+  const hatBand = new THREE.Mesh(new THREE.CylinderGeometry(0.325, 0.355, 0.11, 16), hatBandTeamMat);
   hatBand.position.set(0, 1.91, 0.01);
   bodyPivot.add(hatBand);
+
+  // Subtle team-color lapel trim on coat collar
+  const lapelTrim = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.035, 6, 16, Math.PI * 1.4), hatBandTeamMat);
+  lapelTrim.rotation.x = Math.PI / 2;
+  lapelTrim.rotation.z = Math.PI * 0.8;
+  lapelTrim.position.y = 1.28;
+  bodyPivot.add(lapelTrim);
 
   const hatCrown = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.33, 0.3, 14), hatMat);
   hatCrown.position.set(0, 2.06, 0.01);
@@ -412,40 +420,42 @@ export function createStylizedCharacter(species, team, isHuman, isBoss = false) 
   swimBlob.position.y = 0.25;
   swimBlob.visible = false;
 
-  // Bigger Floating 3D Name + HP Bar above head
+  // Compact, clean Health Pips above head + aim-only name tag (no oversized always-on labels!)
   const hpGroup = new THREE.Group();
-  hpGroup.position.set(0, 2.75, 0);
+  hpGroup.position.set(0, 2.48, 0);
   const hpBg = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.56, 0.24),
+    new THREE.PlaneGeometry(0.86, 0.11),
     new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide })
   );
   const hpFill = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.44, 0.16),
-    new THREE.MeshBasicMaterial({ color: team === 2 ? 0xef4444 : color, side: THREE.DoubleSide })
+    new THREE.PlaneGeometry(0.8, 0.065),
+    new THREE.MeshBasicMaterial({ color: team === 2 ? 0x22d35a : color, side: THREE.DoubleSide })
   );
   hpFill.position.z = 0.01;
   hpGroup.add(hpBg);
   hpGroup.add(hpFill);
 
+  let nameTag = null;
   if (!isHuman) {
     const nc = document.createElement('canvas');
-    nc.width = 192;
-    nc.height = 48;
+    nc.width = 160;
+    nc.height = 40;
     const nctx = nc.getContext('2d');
-    nctx.fillStyle = team === 2 ? 'rgba(185, 28, 28, 0.88)' : 'rgba(190, 24, 93, 0.82)';
-    nctx.fillRect(8, 6, 176, 36);
-    nctx.font = 'bold 24px sans-serif';
+    nctx.fillStyle = team === 2 ? 'rgba(22, 101, 52, 0.9)' : 'rgba(157, 23, 77, 0.9)';
+    nctx.fillRect(10, 4, 140, 32);
+    nctx.font = 'bold 20px sans-serif';
     nctx.textAlign = 'center';
     nctx.textBaseline = 'middle';
     nctx.fillStyle = '#ffffff';
-    nctx.fillText(team === 2 ? 'ENEMY' : 'ALLY', 96, 25);
+    nctx.fillText(team === 2 ? 'ENEMY' : 'ALLY', 80, 20);
     const nTex = new THREE.CanvasTexture(nc);
     nTex.colorSpace = THREE.SRGBColorSpace;
-    const nameTag = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.35, 0.34),
+    nameTag = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.92, 0.23),
       new THREE.MeshBasicMaterial({ map: nTex, transparent: true, side: THREE.DoubleSide })
     );
-    nameTag.position.set(0, 0.32, 0.01);
+    nameTag.position.set(0, 0.2, 0.01);
+    nameTag.visible = false; // Shown ONLY when directly aimed at!
     hpGroup.add(nameTag);
   }
   if (isHuman) hpGroup.visible = false;
@@ -466,6 +476,7 @@ export function createStylizedCharacter(species, team, isHuman, isBoss = false) 
     swimBlob,
     hpGroup,
     hpFill,
+    nameTag,
     flashMats,
   };
 }

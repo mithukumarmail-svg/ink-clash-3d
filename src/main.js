@@ -110,6 +110,13 @@ const paintBlobMats = {
   }),
 };
 const paintBlobGeo = new THREE.SphereGeometry(1, 10, 10);
+const muzzleFlashMesh = new THREE.Mesh(
+  new THREE.SphereGeometry(0.32, 8, 8),
+  new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.9 })
+);
+muzzleFlashMesh.visible = false;
+scene.add(muzzleFlashMesh);
+let muzzleFlashTimer = 0;
 
 // 3D Aim Reticle & Guide Line (shows exact landing spot)
 const aimReticle = new THREE.Mesh(
@@ -548,6 +555,10 @@ function fireWeapon(actor) {
 
   if (actor.isHuman) {
     sound.shoot(w.id);
+    muzzleFlashMesh.material.color.setHex(TEAM_COLORS[actor.team].hex);
+    muzzleFlashMesh.position.set(actor.x + actor.aimX * 0.85, actor.y + 0.95, actor.z + actor.aimZ * 0.85);
+    muzzleFlashMesh.visible = true;
+    muzzleFlashTimer = 0.055;
     // Clean tactile camera kickback & subtle harmonic pop (never jitters aiming!)
     camKickBack = Math.min(0.18, camKickBack + (w.id === 'jet' ? 0.12 : w.id === 'spreader' ? 0.09 : 0.055));
     camRecoilPitch = Math.min(0.018, camRecoilPitch + (w.id === 'jet' ? 0.012 : 0.005));
@@ -875,6 +886,7 @@ function damageActor(victim, amount, attacker) {
     }
     if (attacker && attacker.isHuman) {
       spawnDamagePopup(victim.x, victim.y + 2.4, victim.z, wasCarrier ? 'CARRIER SPLAT! +3' : 'SPLAT!', true);
+      camShake = Math.max(camShake, 0.14);
       vibrate([25, 20, 45]);
     }
     if (victim.isHuman) {
@@ -892,7 +904,7 @@ function damageActor(victim, amount, attacker) {
       sound.splat();
     }
     arena.splatInk(victim.x, victim.z, 3.2, attacker.team);
-    spawnSplash(victim.x, 1.0, victim.z, TEAM_COLORS[attacker.team].hex, 14);
+    spawnSplash(victim.x, 1.0, victim.z, TEAM_COLORS[attacker.team].hex, 18);
     if (attacker && attacker.team) {
       const ptsNum = wasCarrier ? 3 : 1;
       teamScore[attacker.team] += ptsNum;
@@ -1279,6 +1291,10 @@ function update(dt) {
     hitmarkerTimer -= dt;
     if (hitmarkerTimer <= 0) hitmarkerEl.classList.add('hidden');
   }
+  if (muzzleFlashTimer > 0) {
+    muzzleFlashTimer -= dt;
+    if (muzzleFlashTimer <= 0) muzzleFlashMesh.visible = false;
+  }
   if (waveBannerTimer > 0) {
     waveBannerTimer -= dt;
     if (waveBannerTimer <= 0) waveBanner.classList.add('hidden');
@@ -1478,12 +1494,16 @@ function update(dt) {
       }
     }
 
+    // Tiny ink splash trails behind footsteps when running through paint!
+    if (inkUnder !== 0 && Math.hypot(mx, mz) > 0.25 && p.grounded && Math.random() < 0.18) {
+      spawnSplash(p.x - mx * 0.35, p.y + 0.12, p.z - mz * 0.35, TEAM_COLORS[inkUnder].hex, 1);
+    }
     // Paint subtle trail ONLY on neutral ink
     if (inkUnder === 0 && Math.hypot(mx, mz) > 0.2 && p.grounded && Math.random() < 0.14) {
       arena.splatInk(p.x, p.z, 0.75, p.team);
     }
 
-    // Update 3D Mesh, Run Cycle Animation, Gun Recoil & Live Ink Tank
+    // Update 3D Mesh, Run Cycle Animation, Strafe Lean, Gun Recoil & Live Ink Tank
     p.group.position.set(p.x, p.y, p.z);
     p.group.rotation.y = Math.atan2(p.aimX, p.aimZ);
     const isSwimVis = p.swimming && inkUnder === p.team;
@@ -1495,18 +1515,24 @@ function update(dt) {
     p.swimBlob.visible = isSwimVis;
 
     const moveMag = Math.hypot(mx, mz);
+    // Strafe lean: tilt body slightly toward lateral movement direction
+    const rightX = -p.aimZ;
+    const rightZ = p.aimX;
+    const strafeAmt = mx * rightX + mz * rightZ;
+    p.bodyPivot.rotation.z += (-strafeAmt * 0.16 - p.bodyPivot.rotation.z) * Math.min(1, dt * 12);
+
     if (moveMag > 0.1 && p.grounded) {
       p.walkPhase += dt * (speed * 1.45);
       const swing = Math.sin(p.walkPhase);
       p.leftFoot.position.z = 0.04 + swing * 0.24;
       p.rightFoot.position.z = 0.04 - swing * 0.24;
       p.bodyPivot.position.y = Math.abs(Math.cos(p.walkPhase)) * 0.09;
-      p.bodyPivot.rotation.x = 0.1;
+      p.bodyPivot.rotation.x = 0.1 - p.gunRecoil * 0.32;
     } else {
       p.leftFoot.position.z *= 0.85;
       p.rightFoot.position.z *= 0.85;
       p.bodyPivot.position.y *= 0.85;
-      p.bodyPivot.rotation.x *= 0.85;
+      p.bodyPivot.rotation.x = -p.gunRecoil * 0.32;
     }
 
     if (p.gunRecoil > 0) p.gunRecoil = Math.max(0, p.gunRecoil - dt * 1.6);
@@ -1516,7 +1542,8 @@ function update(dt) {
     if (!p.isHuman && p.hpGroup) {
       const hpRatio = Math.max(0.01, p.hp / p.maxHp);
       p.hpFill.scale.x = hpRatio;
-      p.hpFill.position.x = -(1 - hpRatio) * 0.72;
+      p.hpFill.position.x = -(1 - hpRatio) * 0.4;
+      if (p.nameTag) p.nameTag.visible = lockedEnemy === p;
       p.hpGroup.lookAt(camera.position);
     }
   }
@@ -2345,6 +2372,7 @@ function resumeGame() {
   pauseCard.classList.add('hidden');
   settingsCard.classList.add('hidden');
   overlayEl.classList.add('hidden');
+  ads.hideMenuBanner();
   resetGyroFilter();
   lastTime = 0;
   mode = 'playing';

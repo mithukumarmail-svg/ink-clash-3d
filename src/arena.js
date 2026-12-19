@@ -492,46 +492,54 @@ export function createArena(scene) {
   createFlag(ARENA_HALF_X + 0.2, -9, 0x22d35a);
   createFlag(ARENA_HALF_X + 0.2, 9, 0x22d35a);
 
-  // Decorative Outer Pier Containers (outside the fence, matching render!)
+  // Decorative Outer Pier Containers (muted neutral concrete/slate tones so inks pop!)
   const outerCrateSpecs = [
-    { x: -30, z: -31.5, w: 5.5, h: 2.8, d: 2.8, color: 0xd97706 },
-    { x: -12, z: 31.5, w: 5.5, h: 2.8, d: 2.8, color: 0x0284c7 },
-    { x: 14, z: -31.5, w: 5.5, h: 2.8, d: 2.8, color: 0xbe123c },
-    { x: 28, z: 31.5, w: 5.5, h: 2.8, d: 2.8, color: 0xb45309 },
+    { x: -30, z: -31.5, w: 5.5, h: 2.8, d: 2.8, color: 0x94a3b8 },
+    { x: -12, z: 31.5, w: 5.5, h: 2.8, d: 2.8, color: 0x64748b },
+    { x: 14, z: -31.5, w: 5.5, h: 2.8, d: 2.8, color: 0xcbd5e1 },
+    { x: 28, z: 31.5, w: 5.5, h: 2.8, d: 2.8, color: 0xa8a29e },
   ];
   for (const oc of outerCrateSpecs) {
     const m = new THREE.Mesh(
       new THREE.BoxGeometry(oc.w, oc.h, oc.d),
-      new THREE.MeshStandardMaterial({ color: oc.color, roughness: 0.5 })
+      new THREE.MeshStandardMaterial({ color: oc.color, roughness: 0.72 })
     );
     m.position.set(oc.x, oc.h / 2, oc.z);
     m.castShadow = true;
     scene.add(m);
   }
 
-  // Paintable Playable Arena Obstacles (expanded 116x64 layout, uncluttered center!)
+  // Paintable Playable Arena Obstacles (muted neutral concrete/slate/off-white so pink & green ink stand out immediately!)
   const obstacleSpecs = [
     // Left Lane (-Z): Pink & Green wide cover rows
-    { x: -29, z: -22.5, w: 3.2, h: 2.8, d: 8.6, color: '#0369a1' },
-    { x: -17, z: -18.5, w: 3.2, h: 2.8, d: 8.6, color: '#be123c' },
-    { x: 17, z: -18.5, w: 3.2, h: 2.8, d: 8.6, color: '#b45309' },
-    { x: 29, z: -22.5, w: 3.2, h: 2.8, d: 8.6, color: '#0369a1' },
+    { x: -29, z: -22.5, w: 3.2, h: 2.8, d: 8.6, color: '#94a3b8' },
+    { x: -17, z: -18.5, w: 3.2, h: 2.8, d: 8.6, color: '#cbd5e1' },
+    { x: 17, z: -18.5, w: 3.2, h: 2.8, d: 8.6, color: '#cbd5e1' },
+    { x: 29, z: -22.5, w: 3.2, h: 2.8, d: 8.6, color: '#94a3b8' },
 
     // Middle Lane: 2 small container pairs on Pink & Green halves
-    { x: -22, z: -6.5, w: 3.0, h: 2.4, d: 3.4, color: '#0f766e' },
-    { x: -22, z: 6.5, w: 3.0, h: 2.4, d: 3.4, color: '#d97706' },
-    { x: 22, z: -6.5, w: 3.0, h: 2.4, d: 3.4, color: '#be123c' },
-    { x: 22, z: 6.5, w: 3.0, h: 2.4, d: 3.4, color: '#0369a1' },
+    { x: -22, z: -6.5, w: 3.0, h: 2.4, d: 3.4, color: '#64748b' },
+    { x: -22, z: 6.5, w: 3.0, h: 2.4, d: 3.4, color: '#a8a29e' },
+    { x: 22, z: -6.5, w: 3.0, h: 2.4, d: 3.4, color: '#a8a29e' },
+    { x: 22, z: 6.5, w: 3.0, h: 2.4, d: 3.4, color: '#64748b' },
 
-    // Clean single Centerpiece Container (reduced clutter in center!)
-    { x: 0, z: 0, w: 3.8, h: 3.6, d: 3.2, color: '#0369a1', topColor: '#ea580c' },
+    // Clean single Centerpiece Container (neutral matte stone + light gray top)
+    { x: 0, z: 0, w: 3.8, h: 3.6, d: 3.2, color: '#94a3b8', topColor: '#cbd5e1' },
 
     // Spawn Concrete Half-Walls (with wide open center ramp at Z = -7.5 .. +7.5!)
-    { x: -46.5, z: -19.5, w: 1.2, h: 2.1, d: 24.0, color: '#94a3b8' },
-    { x: -46.5, z: 19.5, w: 1.2, h: 2.1, d: 24.0, color: '#94a3b8' },
-    { x: 46.5, z: -19.5, w: 1.2, h: 2.1, d: 24.0, color: '#94a3b8' },
-    { x: 46.5, z: 19.5, w: 1.2, h: 2.1, d: 24.0, color: '#94a3b8' },
+    { x: -46.5, z: -19.5, w: 1.2, h: 2.1, d: 24.0, color: '#cbd5e1' },
+    { x: -46.5, z: 19.5, w: 1.2, h: 2.1, d: 24.0, color: '#cbd5e1' },
+    { x: 46.5, z: -19.5, w: 1.2, h: 2.1, d: 24.0, color: '#cbd5e1' },
+    { x: 46.5, z: 19.5, w: 1.2, h: 2.1, d: 24.0, color: '#cbd5e1' },
   ];
+
+  // Subtle Ambient Occlusion contact-shadow material where walls/crates meet the floor
+  const aoMat = new THREE.MeshBasicMaterial({
+    color: 0x0f172a,
+    transparent: true,
+    opacity: 0.2,
+    depthWrite: false,
+  });
 
   const obstacles = [];
   for (const ob of obstacleSpecs) {
@@ -543,13 +551,19 @@ export function createArena(scene) {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
 
-    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35, metalness: 0.1 });
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.78, metalness: 0.04 });
     const hMesh = ob.topColor ? ob.h * 0.52 : ob.h;
     const mesh = new THREE.Mesh(new THREE.BoxGeometry(ob.w, hMesh, ob.d), mat);
     mesh.position.set(ob.x, hMesh / 2, ob.z);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     scene.add(mesh);
+
+    // Subtle ground AO skirt beneath each crate/wall
+    const ao = new THREE.Mesh(new THREE.PlaneGeometry(ob.w + 1.0, ob.d + 1.0), aoMat);
+    ao.rotation.x = -Math.PI / 2;
+    ao.position.set(ob.x, 0.015, ob.z);
+    scene.add(ao);
 
     if (ob.topColor) {
       const topMesh = new THREE.Mesh(
@@ -744,7 +758,7 @@ export function createArena(scene) {
           m.r = Math.min(2.3, radius * 0.72);
           moundDummy.position.set(m.x, 0.005, m.z);
           moundDummy.rotation.set(0, m.rot, 0);
-          moundDummy.scale.set(m.r * m.sx, Math.min(0.16, 0.065 + m.r * 0.032), m.r * m.sz);
+          moundDummy.scale.set(m.r * m.sx, Math.min(0.032, 0.014 + m.r * 0.008), m.r * m.sz);
           moundDummy.updateMatrix();
           moundInst.setMatrixAt(m.idx, moundDummy.matrix);
         }
@@ -758,11 +772,12 @@ export function createArena(scene) {
     moundCursor = (moundCursor + 1) % MAX_MOUNDS;
     const r = Math.min(2.4, radius * 0.72);
     const rot = Math.random() * Math.PI * 2;
-    const sx = 0.88 + Math.random() * 0.28;
-    const sz = 0.88 + Math.random() * 0.28;
-    const sy = Math.min(0.16, 0.065 + r * 0.032);
+    const sx = 0.92 + Math.random() * 0.18;
+    const sz = 0.92 + Math.random() * 0.18;
+    // Sleek flat glossy liquid layer instead of tall bumpy mounds
+    const sy = Math.min(0.032, 0.014 + r * 0.008);
 
-    moundDummy.position.set(wx, 0.005, wz);
+    moundDummy.position.set(wx, 0.004, wz);
     moundDummy.rotation.set(0, rot, 0);
     moundDummy.scale.set(r * sx, sy, r * sz);
     moundDummy.updateMatrix();
@@ -783,18 +798,12 @@ export function createArena(scene) {
     const rPx = (radius / ARENA_W) * SPLAT_W;
     const tc = FLOOR_COLORS[team];
 
-    drawOrganicBlob(splatCtx, cx, cy, rPx * 1.09, tc.rimCss);
-    const grad = splatCtx.createRadialGradient(cx - rPx * 0.22, cy - rPx * 0.22, rPx * 0.1, cx, cy, rPx * 1.15);
-    grad.addColorStop(0, tc.lightCss);
-    grad.addColorStop(0.28, tc.css);
-    grad.addColorStop(0.92, tc.css);
+    drawOrganicBlob(splatCtx, cx, cy, rPx * 1.07, tc.rimCss);
+    const grad = splatCtx.createRadialGradient(cx, cy, rPx * 0.1, cx, cy, rPx * 1.1);
+    grad.addColorStop(0, tc.css);
+    grad.addColorStop(0.82, tc.css);
     grad.addColorStop(1, tc.rimCss);
     drawOrganicBlob(splatCtx, cx, cy, rPx, grad);
-
-    splatCtx.fillStyle = 'rgba(255, 255, 255, 0.42)';
-    splatCtx.beginPath();
-    splatCtx.ellipse(cx - rPx * 0.26, cy - rPx * 0.3, rPx * 0.28, rPx * 0.12, -0.55, 0, Math.PI * 2);
-    splatCtx.fill();
     splatDirty = true;
 
     if (gfxLevel !== 'low') {
@@ -855,11 +864,6 @@ export function createArena(scene) {
       octx.roundRect(px + i * 10 - 3, py, 6, 22 + Math.random() * 26, 3);
       octx.fill();
     }
-
-    octx.fillStyle = tc.lightCss;
-    octx.beginPath();
-    octx.arc(px - 6, py - 6, 6, 0, Math.PI * 2);
-    octx.fill();
     entry.tex.needsUpdate = true;
   }
 

@@ -128,26 +128,34 @@ class SoundEngine {
   }
 
   shoot(weaponId = 'blaster') {
+    const pv = 0.88 + Math.random() * 0.26; // Natural pitch variation per shot!
     if (weaponId === 'jet') {
-      this._tone(780, 260, 0.09, 'sawtooth', 0.08);
-      this._noise(0.05, 2200, 0.05);
+      this._tone(420 * pv, 740 * pv, 0.06, 'sine', 0.08);
+      this._tone(680 * pv, 260 * pv, 0.08, 'triangle', 0.07, 0.015);
+      this._noise(0.045, 2000 * pv, 0.04);
     } else if (weaponId === 'spreader') {
-      this._tone(340, 110, 0.095, 'triangle', 0.11);
-      this._noise(0.06, 950, 0.07);
+      this._tone(210 * pv, 460 * pv, 0.07, 'sine', 0.1);
+      this._tone(340 * pv, 120 * pv, 0.085, 'triangle', 0.08, 0.02);
+      this._noise(0.055, 880 * pv, 0.06);
     } else {
-      this._tone(500, 175, 0.065, 'triangle', 0.09);
-      this._noise(0.04, 1500, 0.05);
+      // Bubbly bloop + liquid pop
+      this._tone(310 * pv, 590 * pv, 0.05, 'sine', 0.085);
+      this._tone(480 * pv, 190 * pv, 0.055, 'triangle', 0.06, 0.015);
+      this._noise(0.035, 1400 * pv, 0.04);
     }
   }
 
   hit() {
-    this._tone(980, 720, 0.055, 'triangle', 0.17);
-    this._tone(1320, 1120, 0.04, 'sine', 0.09, 0.02);
+    const pv = 0.94 + Math.random() * 0.12;
+    this._tone(1020 * pv, 760 * pv, 0.05, 'triangle', 0.16);
+    this._tone(1420 * pv, 1680 * pv, 0.045, 'sine', 0.1, 0.02);
   }
 
   splash() {
-    this._tone(210, 85, 0.07, 'sine', 0.05);
-    this._noise(0.05, 800, 0.04);
+    const pv = 0.85 + Math.random() * 0.3;
+    this._tone(175 * pv, 340 * pv, 0.045, 'sine', 0.045);
+    this._tone(240 * pv, 95 * pv, 0.06, 'sine', 0.04, 0.015);
+    this._noise(0.045, 760 * pv, 0.035);
   }
 
   hurt() {
@@ -186,8 +194,11 @@ class SoundEngine {
   }
 
   splat() {
-    this._tone(380, 90, 0.22, 'sawtooth', 0.16);
-    this._tone(560, 820, 0.12, 'triangle', 0.12, 0.05);
+    const pv = 0.92 + Math.random() * 0.16;
+    this._tone(340 * pv, 110 * pv, 0.18, 'triangle', 0.14);
+    this._tone(587 * pv, 880 * pv, 0.12, 'sine', 0.13, 0.04);
+    this._tone(880 * pv, 1175 * pv, 0.14, 'triangle', 0.11, 0.09);
+    this._noise(0.12, 1100, 0.07);
   }
 
   playerOut() {

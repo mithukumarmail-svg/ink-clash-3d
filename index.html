@@ -28,6 +28,7 @@
       <div class="turf-bar-wrap">
         <div class="turf-labels">
           <span class="team-blue" id="hud-blue-pct">🩷 0 · 0%</span>
+          <span class="core-status-pill" id="hud-core-status" title="Ink Core Status">⚪</span>
           <span class="match-timer" id="hud-timer">4:00</span>
           <span class="team-orange" id="hud-orange-pct">0% · 0 💚</span>
         </div>
@@ -59,6 +60,10 @@
       <div class="dmg-arc dmg-left hidden" id="dmg-left"></div>
       <div class="dmg-arc dmg-right hidden" id="dmg-right"></div>
     </div>
+    <div id="core-compass" class="core-compass hidden">
+      <div class="compass-arrow" id="compass-arrow">➤</div>
+      <span class="compass-label" id="compass-label">CORE</span>
+    </div>
     <div id="kill-feed" class="kill-feed hidden"></div>
     <div id="dmg-popups" class="dmg-popups hidden"></div>
     <canvas id="minimap" class="minimap hidden" width="156" height="92"></canvas>
@@ -67,8 +72,8 @@
 
     <!-- Countdown, Respawn & Escalation Banners -->
     <div id="countdown-overlay" class="countdown-overlay hidden">
-      <div class="countdown-num" id="countdown-num">3</div>
-      <div class="countdown-obj" id="countdown-obj">OBJECTIVE: Splat 28 enemies &amp; paint the arena to win!</div>
+      <div class="countdown-num" id="countdown-num">5</div>
+      <div class="countdown-obj" id="countdown-obj">OBJECTIVE: Grab the glowing Ink Core &amp; carry it to your base pad! First to 50 pts wins!</div>
     </div>
     <div id="wave-banner" class="wave-banner hidden">⚠️ WAVE 2: ENEMIES FASTER!</div>
     <div id="respawn-banner" class="respawn-banner hidden">
@@ -98,9 +103,9 @@
     <!-- Overlays -->
     <div id="overlay" class="overlay">
       <div class="card" id="menu-card">
-        <div class="badge-row">🔫 3D INK SHOOTER · 4v4</div>
+        <div class="badge-row">🔮 INK CORE · 4v4</div>
         <h1>InkClash 3D</h1>
-        <p class="subtitle">Pick your hero &amp; weapon—splat enemies to score points!</p>
+        <p class="subtitle">Grab the glowing Core, paint your path &amp; score captures!</p>
 
         <div class="char-grid" id="char-select">
           <button class="char-card selected" data-char="duck">

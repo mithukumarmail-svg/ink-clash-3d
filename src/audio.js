@@ -217,6 +217,27 @@ class SoundEngine {
     }
   }
 
+  corePickup() {
+    this._tone(440, 880, 0.12, 'triangle', 0.15, 0);
+    this._tone(659, 1175, 0.14, 'sine', 0.12, 0.06);
+  }
+
+  coreDrop() {
+    this._tone(480, 210, 0.18, 'sawtooth', 0.13, 0);
+  }
+
+  coreThrow() {
+    this._tone(380, 740, 0.12, 'triangle', 0.12, 0);
+  }
+
+  coreCapture() {
+    [523, 659, 784, 1046, 1318].forEach((n, i) => this._tone(n, n * 1.03, 0.15, 'triangle', 0.15, i * 0.06));
+  }
+
+  coreGolden() {
+    [587, 740, 880, 1175].forEach((n, i) => this._tone(n, n * 1.04, 0.18, 'sine', 0.14, i * 0.07));
+  }
+
   wave() {
     this._tone(523, 784, 0.14, 'triangle', 0.12, 0);
     this._tone(659, 987, 0.18, 'triangle', 0.12, 0.12);

@@ -39,7 +39,6 @@
       </div>
 
       <div class="hud-right">
-        <div class="pill compact-pill diff-pill" id="hud-diff">W1</div>
         <div class="pill compact-pill" id="hud-splats">💥 0</div>
         <button class="icon-btn compact-icon" id="btn-gyro" title="Toggle Gyro Aim" aria-label="Toggle Gyro">🧭</button>
         <button class="icon-btn compact-icon" id="btn-sound" aria-label="Toggle Sound">🔊</button>
@@ -64,16 +63,17 @@
       <div class="compass-arrow" id="compass-arrow">➤</div>
       <span class="compass-label" id="compass-label">CORE</span>
     </div>
+    <div id="enemy-arrows" class="enemy-arrows hidden"></div>
     <div id="kill-feed" class="kill-feed hidden"></div>
     <div id="dmg-popups" class="dmg-popups hidden"></div>
-    <canvas id="minimap" class="minimap hidden" width="156" height="92"></canvas>
+    <canvas id="minimap" class="minimap hidden" width="180" height="104"></canvas>
     <div id="damage-flash" class="damage-flash hidden"></div>
     <div id="low-hp-splats" class="low-hp-splats hidden"></div>
 
     <!-- Countdown, Respawn & Escalation Banners -->
     <div id="countdown-overlay" class="countdown-overlay hidden">
       <div class="countdown-num" id="countdown-num">5</div>
-      <div class="countdown-obj" id="countdown-obj">OBJECTIVE: Grab the glowing Ink Core &amp; carry it to your base pad! First to 50 pts wins!</div>
+      <div class="countdown-obj" id="countdown-obj">OBJECTIVE: Steal Green's Core &amp; return it to Pink Base! First to 30 pts wins!</div>
     </div>
     <div id="wave-banner" class="wave-banner hidden">⚠️ WAVE 2: ENEMIES FASTER!</div>
     <div id="respawn-banner" class="respawn-banner hidden">
@@ -138,7 +138,7 @@
 
         <div class="diff-grid" id="diff-select">
           <button class="diff-card" data-diff="easy">😊 Easy</button>
-          <button class="diff-card selected" data-diff="medium">🔥 Medium</button>
+          <button class="diff-card selected" data-diff="normal">🔥 Normal</button>
           <button class="diff-card" data-diff="hard">💀 Hard</button>
         </div>
 
@@ -172,6 +172,10 @@
           <div class="setting-row">
             <div class="setting-label"><span>Gyroscope Sensitivity</span><strong id="val-gyro-sens">1.0x</strong></div>
             <input type="range" id="opt-gyro-sens" min="0.4" max="2.0" step="0.1" value="1.0" />
+          </div>
+          <div class="setting-row">
+            <div class="setting-label"><span>Button Size</span><strong id="val-btn-scale">1.0x</strong></div>
+            <input type="range" id="opt-btn-scale" min="0.85" max="1.25" step="0.05" value="1.0" />
           </div>
           <div class="setting-row">
             <div class="setting-label"><span>Graphics Quality</span><strong id="val-gfx">High</strong></div>

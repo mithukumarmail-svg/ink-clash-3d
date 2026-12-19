@@ -184,6 +184,10 @@ let dmgDirTimer = 0;
 let prevSpecialReady = false;
 const countdownOverlayEl = document.getElementById('countdown-overlay');
 const countdownNumEl = document.getElementById('countdown-num');
+const hudCoreStatusEl = document.getElementById('hud-core-status');
+const coreCompassEl = document.getElementById('core-compass');
+const compassArrowEl = document.getElementById('compass-arrow');
+const compassLabelEl = document.getElementById('compass-label');
 const dmgDirWrapEl = document.getElementById('dmg-dir-wrap');
 const dmgDirEls = {
   top: document.getElementById('dmg-top'),
@@ -223,7 +227,57 @@ let bombs = [];
 let splashParticles = [];
 let humanPlayer = null;
 let teamScore = { 1: 0, 2: 0 };
-const SPLAT_TARGET = 28;
+let teamCaptures = { 1: 0, 2: 0 };
+const WIN_SCORE = 50;
+
+// Ink Core 3D Mesh + Carrier Beacon + State Machine
+const coreGroup = new THREE.Group();
+const coreOrbMat = new THREE.MeshStandardMaterial({
+  color: 0xe0f2fe,
+  emissive: 0x38bdf8,
+  emissiveIntensity: 0.95,
+  roughness: 0.15,
+  metalness: 0.1,
+});
+const coreOrb = new THREE.Mesh(new THREE.SphereGeometry(0.66, 16, 16), coreOrbMat);
+coreGroup.add(coreOrb);
+const coreRingMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+const coreRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.08, 8, 24), coreRingMat);
+coreRing.rotation.x = Math.PI / 2;
+coreGroup.add(coreRing);
+coreGroup.visible = false;
+scene.add(coreGroup);
+
+const carrierBeaconMat = new THREE.MeshStandardMaterial({
+  color: 0xff2e93,
+  emissive: 0xff2e93,
+  emissiveIntensity: 0.9,
+  roughness: 0.2,
+});
+const carrierBeacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.52, 0), carrierBeaconMat);
+carrierBeacon.visible = false;
+scene.add(carrierBeacon);
+
+const inkCore = {
+  state: 'waiting', // 'waiting' | 'free' | 'carried' | 'dropped'
+  x: 0,
+  y: 1.0,
+  z: 0,
+  vx: 0,
+  vy: 0,
+  vz: 0,
+  carrier: null,
+  timer: 5.0,
+  returnTimer: 10.0,
+  pickupGrace: 0,
+  isGolden: false,
+};
+
+function showCoreBanner(text, dur = 2.0) {
+  waveBanner.textContent = text;
+  waveBanner.classList.remove('hidden');
+  waveBannerTimer = dur;
+}
 let hitmarkerTimer = 0;
 let lockedEnemy = null;
 let lastTime = 0;
@@ -326,7 +380,10 @@ function spawnCharacter(team, isHuman, weaponId, index, isBoss = false) {
     fireCooldown: 0,
     bombCooldown: 0,
     respawnTimer: 0,
+    spawnShieldTimer: 1.6,
+    pickupLockTimer: 0,
     hitFlashTimer: 0,
+    botIndex: index,
     gunRecoil: 0,
     walkPhase: Math.random() * 6,
     swimming: false,
@@ -383,6 +440,21 @@ function startMatch() {
   waveBannerTimer = 0;
   streakCount = 0;
   teamScore = { 1: 0, 2: 0 };
+  teamCaptures = { 1: 0, 2: 0 };
+  inkCore.state = 'waiting';
+  inkCore.x = 0;
+  inkCore.y = 1.0;
+  inkCore.z = 0;
+  inkCore.vx = 0;
+  inkCore.vy = 0;
+  inkCore.vz = 0;
+  inkCore.carrier = null;
+  inkCore.timer = 0.4;
+  inkCore.returnTimer = 10.0;
+  inkCore.pickupGrace = 0;
+  inkCore.isGolden = false;
+  coreGroup.visible = false;
+  carrierBeacon.visible = false;
   hitmarkerTimer = 0;
   lockedEnemy = null;
   camYaw = 0;
@@ -396,10 +468,10 @@ function startMatch() {
   prevSpecialReady = false;
   dmgDirTimer = 0;
   dmgDirWrapEl.classList.add('hidden');
-  countdownTimer = 2.8;
+  countdownTimer = 5.0;
   lastCountdownInt = 0;
   countdownOverlayEl.classList.remove('hidden');
-  countdownNumEl.textContent = '3';
+  countdownNumEl.textContent = '5';
   resetGyroFilter();
   sound.startMusic();
   camera.position.set(humanPlayer.x - 7.4, 4.4, humanPlayer.z + 1.05);
@@ -409,6 +481,7 @@ function startMatch() {
   hudEl.classList.remove('hidden');
   touchUiEl.classList.remove('hidden');
   crosshairEl.classList.remove('hidden');
+  coreCompassEl.classList.remove('hidden');
   minimapCanvas.classList.remove('hidden');
   killFeedEl.classList.remove('hidden');
   killFeedEl.innerHTML = '';
@@ -444,16 +517,16 @@ function triggerWaveEscalation(newWave) {
   currentWave = newWave;
   sound.wave();
   if (newWave === 2) {
-    waveBanner.textContent = '⚠️ MINUTE 2: OPPONENTS FASTER & SHARPER!';
+    showCoreBanner('⚠️ MINUTE 2: OPPONENTS FASTER & SHARPER!', 2.5);
   } else if (newWave === 3) {
-    waveBanner.textContent = '🚨 MINUTE 3: EXTRA GREEN HUNTER DEPLOYED!';
+    showCoreBanner('🚨 MINUTE 3: EXTRA GREEN HUNTER & BRIGHTER CORE!', 2.5);
     players.push(spawnCharacter(2, false, 'spreader', 4));
   } else if (newWave === 4) {
-    waveBanner.textContent = '🔥 FINAL MINUTE: BOSS SPAWNED & 2× SPECIAL!';
+    inkCore.isGolden = true;
+    sound.coreGolden();
+    showCoreBanner('🌟 WAVE 4: GOLDEN CORE (+15 PTS) & BOSS!', 3.0);
     players.push(spawnCharacter(2, false, 'jet', 5, true));
   }
-  waveBanner.classList.remove('hidden');
-  waveBannerTimer = 3.5;
   updateFastHUD();
 }
 
@@ -537,7 +610,55 @@ function fireWeapon(actor) {
   }
 }
 
+function throwCore(actor) {
+  if (inkCore.state !== 'carried' || inkCore.carrier !== actor) return;
+  let tx = actor.aimX;
+  let tz = actor.aimZ;
+
+  // Smart pass-assist toward a teammate ahead within ~55 deg cone
+  let bestTeammate = null;
+  let bestDist = 26;
+  for (const p of players) {
+    if (p === actor || p.team !== actor.team || p.respawnTimer > 0) continue;
+    const dx = p.x - actor.x;
+    const dz = p.z - actor.z;
+    const d = Math.hypot(dx, dz);
+    if (d > 2 && d < bestDist) {
+      const dot = (dx / d) * actor.aimX + (dz / d) * actor.aimZ;
+      if (dot > 0.55) {
+        bestDist = d;
+        bestTeammate = p;
+      }
+    }
+  }
+  if (bestTeammate) {
+    const dx = bestTeammate.x - actor.x;
+    const dz = bestTeammate.z - actor.z;
+    const d = Math.hypot(dx, dz) || 1;
+    tx = dx / d;
+    tz = dz / d;
+  }
+
+  inkCore.state = 'dropped';
+  inkCore.carrier = null;
+  inkCore.x = actor.x + tx * 0.9;
+  inkCore.y = actor.y + 1.4;
+  inkCore.z = actor.z + tz * 0.9;
+  inkCore.vx = tx * 21;
+  inkCore.vy = 8.2;
+  inkCore.vz = tz * 21;
+  inkCore.pickupGrace = 0.25;
+  inkCore.returnTimer = 10.0;
+  actor.pickupLockTimer = 0.65;
+  sound.coreThrow();
+  if (actor.isHuman) vibrate(22);
+}
+
 function throwBomb(actor) {
+  if (inkCore.state === 'carried' && inkCore.carrier === actor) {
+    throwCore(actor);
+    return;
+  }
   if (actor.bombCooldown > 0 || actor.ink < 25) return;
   actor.ink -= 25;
   actor.bombCooldown = 3.2;
@@ -703,7 +824,7 @@ function spawnDamagePopup(wx, wy, wz, text, isSplat = false) {
 }
 
 function damageActor(victim, amount, attacker) {
-  if (victim.respawnTimer > 0) return;
+  if (victim.respawnTimer > 0 || victim.spawnShieldTimer > 0) return;
   const scaledAmt = amount > 500 ? amount : amount * 0.62;
   victim.hp -= scaledAmt;
   victim.hitFlashTimer = 0.08;
@@ -725,11 +846,26 @@ function damageActor(victim, amount, attacker) {
     }
   }
   if (victim.hp <= 0) {
+    const wasCarrier = inkCore.state === 'carried' && inkCore.carrier === victim;
     victim.hp = 0;
     victim.respawnTimer = 3.0;
     victim.group.visible = false;
+    if (wasCarrier) {
+      inkCore.state = 'dropped';
+      inkCore.carrier = null;
+      inkCore.x = victim.x;
+      inkCore.y = victim.y + 1.2;
+      inkCore.z = victim.z;
+      inkCore.vx = (Math.random() - 0.5) * 6.5;
+      inkCore.vy = 7.5;
+      inkCore.vz = (Math.random() - 0.5) * 6.5;
+      inkCore.pickupGrace = 0.35;
+      inkCore.returnTimer = 10.0;
+      sound.coreDrop();
+      showCoreBanner('💥 Core dropped!', 2.0);
+    }
     if (attacker && attacker.isHuman) {
-      spawnDamagePopup(victim.x, victim.y + 2.4, victim.z, 'SPLAT!', true);
+      spawnDamagePopup(victim.x, victim.y + 2.4, victim.z, wasCarrier ? 'CARRIER SPLAT! +3' : 'SPLAT!', true);
       vibrate([25, 20, 45]);
     }
     if (victim.isHuman) {
@@ -749,11 +885,13 @@ function damageActor(victim, amount, attacker) {
     arena.splatInk(victim.x, victim.z, 3.2, attacker.team);
     spawnSplash(victim.x, 1.0, victim.z, TEAM_COLORS[attacker.team].hex, 14);
     if (attacker && attacker.team) {
-      teamScore[attacker.team] += victim.isBoss ? 3 : 1;
+      const ptsNum = (victim.isBoss || wasCarrier) ? 3 : 1;
+      teamScore[attacker.team] += ptsNum;
       if (attacker.splats !== undefined) attacker.splats += 1;
       if (attacker.special !== undefined) {
-        const spGain = currentWave >= 4 ? 45 : 25;
-        attacker.special = Math.min(100, attacker.special + spGain);
+        const trailing = teamScore[attacker.team] < teamScore[attacker.team === 1 ? 2 : 1];
+        const baseSp = currentWave >= 4 ? 45 : 25;
+        attacker.special = Math.min(100, attacker.special + (trailing ? Math.round(baseSp * 1.45) : baseSp));
       }
       if (attacker.isHuman) {
         streakCount += 1;
@@ -762,11 +900,11 @@ function damageActor(victim, amount, attacker) {
       const who = attacker.isHuman ? 'You' : `${TEAM_COLORS[attacker.team].name} Bot`;
       const whom = victim.isHuman ? 'You' : (victim.isBoss ? 'GREEN BOSS' : `${TEAM_COLORS[victim.team].name} Bot`);
       const wTag = attacker.weapon && WEAPONS[attacker.weapon] ? ` [${WEAPONS[attacker.weapon].name}]` : '';
-      const pts = victim.isBoss ? '+3' : '+1';
+      const pts = `+${ptsNum}`;
       const streakTag = attacker.isHuman && streakCount >= 2 ? ` 🔥${streakCount}x` : '';
       addKillToast(`💥 ${who}${wTag} ➔ ${whom} (${pts})${streakTag}`, attacker.team, Boolean(attacker.isHuman || victim.isHuman));
       updateHUD();
-      if (teamScore[1] >= SPLAT_TARGET || teamScore[2] >= SPLAT_TARGET) {
+      if (teamScore[1] >= WIN_SCORE || teamScore[2] >= WIN_SCORE) {
         endMatch();
       }
     }
@@ -783,11 +921,32 @@ function updateBotAI(bot, dt) {
   }
   const waveCfg = getWaveConfig();
 
-  // 1. Find best enemy (Green bots focus within 36m instead of rushing whole arena)
+  // 0. Core-driven AI Roles: Grabber, Escort, Hunter, Defender!
+  const ownBaseX = bot.team === 1 ? -43.5 : 43.5;
+  const isCarrier = inkCore.state === 'carried' && inkCore.carrier === bot;
+  const teamCarries = inkCore.state === 'carried' && inkCore.carrier && inkCore.carrier.team === bot.team;
+  const enemyCarries = inkCore.state === 'carried' && inkCore.carrier && inkCore.carrier.team !== bot.team;
+
+  // Determine if this bot is nearest alive teammate to a free/dropped Core (Grabber)
+  let isGrabber = false;
+  if (inkCore.state === 'free' || inkCore.state === 'dropped') {
+    let bestGrabDist = Infinity;
+    let bestBot = null;
+    for (const p of players) {
+      if (p.team !== bot.team || p.isHuman || p.respawnTimer > 0 || p.pickupLockTimer > 0) continue;
+      const d = Math.hypot(p.x - inkCore.x, p.z - inkCore.z);
+      if (d < bestGrabDist) { bestGrabDist = d; bestBot = p; }
+    }
+    isGrabber = bestBot === bot;
+  }
+
+  // 1. Find best enemy (prioritize enemy Core carrier!)
   let targetEnemy = null;
   let bestDist = bot.team === 2 ? 36 : 28;
-
-  if (bot.team === 2 && humanPlayer && humanPlayer.respawnTimer <= 0) {
+  if (enemyCarries && inkCore.carrier.respawnTimer <= 0 && bot.botIndex !== 0) {
+    targetEnemy = inkCore.carrier;
+    bestDist = Math.hypot(inkCore.carrier.x - bot.x, inkCore.carrier.z - bot.z);
+  } else if (bot.team === 2 && humanPlayer && humanPlayer.respawnTimer <= 0) {
     const distToHuman = Math.hypot(humanPlayer.x - bot.x, humanPlayer.z - bot.z);
     if (distToHuman < 36) {
       targetEnemy = humanPlayer;
@@ -812,10 +971,29 @@ function updateBotAI(bot, dt) {
 
   const standingInk = arena.getInkAt(bot.x, bot.z);
   const lowHp = bot.hp < bot.maxHp * 0.44;
-  bot.swimming = (lowHp || bot.ink < 22) && standingInk === bot.team;
+  bot.swimming = !isCarrier && (lowHp || bot.ink < 22) && standingInk === bot.team;
 
-  // 2. Escape & Hide Behind Nearest Cover Obstacle when Low HP!
-  if (lowHp && targetEnemy) {
+  // 2. Role-based Navigation (Carrier -> Base, Grabber -> Core, Escort -> ahead of Carrier, Defender -> Base, Boss -> Center)
+  if (isCarrier) {
+    bot.botTargetX = ownBaseX;
+    bot.botTargetZ = 0;
+  } else if (isGrabber) {
+    bot.botTargetX = inkCore.x;
+    bot.botTargetZ = inkCore.z;
+  } else if (teamCarries && inkCore.carrier && bot.botIndex % 2 === 1) {
+    // Escort: stay close ahead of carrier and paint their path toward base
+    const dirToBase = ownBaseX > inkCore.carrier.x ? 1 : -1;
+    bot.botTargetX = inkCore.carrier.x + dirToBase * 4.5;
+    bot.botTargetZ = inkCore.carrier.z + (bot.botIndex === 1 ? -2.2 : 2.2);
+  } else if (enemyCarries && bot.botIndex === 0) {
+    // Defender: guard own base pad against incoming enemy carrier
+    bot.botTargetX = ownBaseX + (bot.team === 1 ? 6.5 : -6.5);
+    bot.botTargetZ = 0;
+  } else if (bot.isBoss && !enemyCarries) {
+    // Wave 4 Boss guards the center around the Golden Core
+    bot.botTargetX = (Math.random() - 0.5) * 8;
+    bot.botTargetZ = (Math.random() - 0.5) * 8;
+  } else if (lowHp && targetEnemy) {
     let bestCoverX = bot.spawnX;
     let bestCoverZ = bot.spawnZ;
     let bestCoverScore = Infinity;
@@ -923,6 +1101,163 @@ function updateBotAI(bot, dt) {
   return { mx: moveDx, mz: moveDz };
 }
 
+function updateInkCore(dt) {
+  if (inkCore.pickupGrace > 0) inkCore.pickupGrace -= dt;
+
+  if (inkCore.state === 'waiting') {
+    inkCore.timer -= dt;
+    coreGroup.visible = false;
+    carrierBeacon.visible = false;
+    if (inkCore.timer <= 0) {
+      inkCore.state = 'free';
+      inkCore.x = 0;
+      inkCore.y = 1.05;
+      inkCore.z = 0;
+      inkCore.vx = 0;
+      inkCore.vy = 0;
+      inkCore.vz = 0;
+      inkCore.returnTimer = 10.0;
+      inkCore.isGolden = currentWave >= 4;
+      coreOrbMat.color.setHex(inkCore.isGolden ? 0xfef08a : 0xe0f2fe);
+      coreOrbMat.emissive.setHex(inkCore.isGolden ? 0xfacc15 : 0x38bdf8);
+      coreRingMat.color.setHex(inkCore.isGolden ? 0xfacc15 : 0x38bdf8);
+      coreGroup.visible = true;
+      sound.corePickup();
+      showCoreBanner(inkCore.isGolden ? '🌟 GOLDEN CORE SPAWNED! (+15 PTS)' : '🔮 INK CORE SPAWNED IN CENTER!', 2.0);
+    }
+    return;
+  }
+
+  if (inkCore.state === 'dropped') {
+    const prevX = inkCore.x;
+    const prevY = inkCore.y;
+    const prevZ = inkCore.z;
+    inkCore.vy -= 22 * dt;
+    inkCore.x += inkCore.vx * dt;
+    inkCore.y += inkCore.vy * dt;
+    inkCore.z += inkCore.vz * dt;
+
+    const obHit = arena.segmentHitsObstacle(prevX, prevY, prevZ, inkCore.x, inkCore.y, inkCore.z);
+    if (obHit) {
+      inkCore.x = prevX;
+      inkCore.z = prevZ;
+      inkCore.vx *= -0.5;
+      inkCore.vz *= -0.5;
+    }
+    if (Math.abs(inkCore.x) >= ARENA_HALF_X - 0.6) {
+      inkCore.x = Math.sign(inkCore.x) * (ARENA_HALF_X - 0.6);
+      inkCore.vx *= -0.5;
+    }
+    if (Math.abs(inkCore.z) >= ARENA_HALF_Z - 0.6) {
+      inkCore.z = Math.sign(inkCore.z) * (ARENA_HALF_Z - 0.6);
+      inkCore.vz *= -0.5;
+    }
+    const floorC = arena.getFloorHeightAt(inkCore.x, inkCore.z) + 0.65;
+    if (inkCore.y <= floorC) {
+      inkCore.y = floorC;
+      if (Math.abs(inkCore.vy) > 2.2) {
+        inkCore.vy *= -0.45;
+        inkCore.vx *= 0.65;
+        inkCore.vz *= 0.65;
+      } else {
+        inkCore.vy = 0;
+        inkCore.vx = 0;
+        inkCore.vz = 0;
+        inkCore.state = 'free';
+      }
+    }
+  }
+
+  if (inkCore.state === 'free' || inkCore.state === 'dropped') {
+    carrierBeacon.visible = false;
+    coreGroup.visible = true;
+    coreGroup.position.set(inkCore.x, inkCore.y + Math.sin(envTime * 4) * 0.16, inkCore.z);
+    coreGroup.rotation.y += dt * 2.4;
+    coreRing.rotation.z += dt * 1.8;
+
+    // 10s dropped/off-center timeout returns Core to center
+    if (Math.hypot(inkCore.x, inkCore.z) > 1.5) {
+      inkCore.returnTimer -= dt;
+      if (inkCore.returnTimer <= 0) {
+        inkCore.state = 'free';
+        inkCore.x = 0;
+        inkCore.y = 1.05;
+        inkCore.z = 0;
+        inkCore.vx = 0;
+        inkCore.vy = 0;
+        inkCore.vz = 0;
+        inkCore.returnTimer = 10.0;
+        showCoreBanner('🔄 Core returned to center!', 2.0);
+      }
+    }
+
+    // Automatic pickup when any alive player touches it
+    if (inkCore.pickupGrace <= 0) {
+      for (const p of players) {
+        if (p.respawnTimer > 0 || p.pickupLockTimer > 0) continue;
+        if (Math.hypot(p.x - inkCore.x, p.z - inkCore.z) < 1.85 && Math.abs(p.y - inkCore.y) < 2.2) {
+          inkCore.state = 'carried';
+          inkCore.carrier = p;
+          p.swimming = false;
+          sound.corePickup();
+          if (p.isHuman) vibrate(35);
+          showCoreBanner(p.team === 1 ? '🩷 Pink took the Core!' : '💚 Green took the Core!', 2.0);
+          break;
+        }
+      }
+    }
+  } else if (inkCore.state === 'carried' && inkCore.carrier) {
+    const c = inkCore.carrier;
+    if (c.respawnTimer > 0) {
+      inkCore.state = 'dropped';
+      inkCore.carrier = null;
+      inkCore.returnTimer = 10.0;
+      return;
+    }
+    inkCore.x = c.x;
+    inkCore.y = c.y + 1.45;
+    inkCore.z = c.z;
+    coreGroup.visible = true;
+    coreGroup.position.set(c.x - c.aimX * 0.45, c.y + 1.35, c.z - c.aimZ * 0.45);
+    coreGroup.rotation.y += dt * 3.2;
+
+    // Glowing overhead carrier marker visible to both teams
+    const colHex = TEAM_COLORS[c.team].hex;
+    carrierBeaconMat.color.setHex(colHex);
+    carrierBeaconMat.emissive.setHex(colHex);
+    carrierBeacon.visible = true;
+    carrierBeacon.position.set(c.x, c.y + 3.15 + Math.sin(envTime * 5) * 0.18, c.z);
+    carrierBeacon.rotation.y += dt * 3.0;
+
+    // Check Capture at carrier's own Base Pad
+    const baseX = c.team === 1 ? -43.5 : 43.5;
+    if (Math.hypot(c.x - baseX, c.z) < 3.85) {
+      const basePts = inkCore.isGolden ? 15 : 10;
+      const pts = matchTimer <= 10 ? basePts * 2 : basePts;
+      teamScore[c.team] += pts;
+      teamCaptures[c.team] += 1;
+      inkCore.state = 'waiting';
+      inkCore.carrier = null;
+      inkCore.timer = 5.0;
+      coreGroup.visible = false;
+      carrierBeacon.visible = false;
+      sound.coreCapture();
+      camShake = Math.max(camShake, 0.28);
+      vibrate([45, 25, 80]);
+      const dblTag = matchTimer <= 10 ? ' (2× LAST-SEC!)' : '';
+      showCoreBanner(
+        c.team === 1 ? `🏆 Pink captured the Core! (+${pts})${dblTag}` : `💚 Green captured the Core! (+${pts})${dblTag}`,
+        2.4
+      );
+      addKillToast(`🔮 ${TEAM_COLORS[c.team].name} captured the Core! (+${pts})`, c.team, true);
+      updateHUD();
+      if (teamScore[1] >= WIN_SCORE || teamScore[2] >= WIN_SCORE) {
+        endMatch();
+      }
+    }
+  }
+}
+
 function update(dt) {
   envTime += dt;
   arena.updateEnvironment(envTime, dt);
@@ -991,6 +1326,7 @@ function update(dt) {
         p.vy = 0;
         p.hp = p.maxHp;
         p.ink = 100;
+        p.spawnShieldTimer = 1.6;
         p.group.visible = true;
         if (p.isHuman) {
           respawnBanner.classList.add('hidden');
@@ -1010,6 +1346,8 @@ function update(dt) {
 
     if (p.fireCooldown > 0) p.fireCooldown -= dt;
     if (p.bombCooldown > 0) p.bombCooldown -= dt;
+    if (p.spawnShieldTimer > 0) p.spawnShieldTimer -= dt;
+    if (p.pickupLockTimer > 0) p.pickupLockTimer -= dt;
 
     let mx = 0;
     let mz = 0;
@@ -1065,12 +1403,24 @@ function update(dt) {
       mz = botMove.mz;
     }
 
-    // Ink surface effects
+    // Ink surface effects & Carrier Speed Rules (80% neutral, 100% own ink, 40% enemy ink; Swim disabled!)
     const inkUnder = arena.getInkAt(p.x, p.z);
     const waveCfg = getWaveConfig();
+    const isCarryingCore = inkCore.state === 'carried' && inkCore.carrier === p;
+    if (isCarryingCore) p.swimming = false;
+
     let speed = p.isHuman ? 9.2 : (p.team === 2 ? waveCfg.botSpeed : 7.4);
     let takingInkDamage = false;
-    if (p.swimming && inkUnder === p.team) {
+    if (isCarryingCore) {
+      if (inkUnder === p.team) speed *= 1.0;
+      else if (inkUnder === 0) speed *= 0.8;
+      else {
+        speed *= 0.4;
+        takingInkDamage = true;
+        p.hp -= 10 * dt;
+      }
+      p.ink = Math.min(100, p.ink + 8 * dt);
+    } else if (p.swimming && inkUnder === p.team) {
       speed = p.isHuman ? 15.5 : 11.2;
       p.ink = Math.min(100, p.ink + 48 * dt);
       p.hp = Math.min(p.maxHp, p.hp + 18 * dt);
@@ -1084,18 +1434,20 @@ function update(dt) {
         speed = 5.0;
         takingInkDamage = true;
         p.hp -= 10 * dt;
-        if (p.isHuman) {
-          hurtSoundCooldown -= dt;
-          if (hurtSoundCooldown <= 0) {
-            hurtSoundCooldown = 0.4;
-            sound.hurt();
-          }
-          if (Math.random() < 0.35) {
-            spawnSplash(p.x, 0.25, p.z, TEAM_COLORS[inkUnder].hex, 1);
-          }
-        }
-        if (p.hp <= 0) damageActor(p, 999, { team: inkUnder, splats: 0, special: 0, isHuman: false });
       }
+    }
+    if (takingInkDamage) {
+      if (p.isHuman) {
+        hurtSoundCooldown -= dt;
+        if (hurtSoundCooldown <= 0) {
+          hurtSoundCooldown = 0.4;
+          sound.hurt();
+        }
+        if (Math.random() < 0.35) {
+          spawnSplash(p.x, 0.25, p.z, TEAM_COLORS[inkUnder].hex, 1);
+        }
+      }
+      if (p.hp <= 0) damageActor(p, 999, { team: inkUnder, splats: 0, special: 0, isHuman: false });
     }
     if (p.isHuman) {
       damageFlashEl.classList.toggle('hidden', !takingInkDamage);
@@ -1185,6 +1537,9 @@ function update(dt) {
       p.hpGroup.lookAt(camera.position);
     }
   }
+
+  // Update Ink Core State Machine & Carrier Marker
+  updateInkCore(dt);
 
   // Update Liquid Paint Projectiles with Swept Wall/Obstacle Blocking FIRST!
   for (let i = projectiles.length - 1; i >= 0; i--) {
@@ -1523,54 +1878,65 @@ function updateFastHUD() {
   const secs = Math.floor(matchTimer % 60).toString().padStart(2, '0');
   hudTimer.textContent = `${mins}:${secs}`;
   if (hudDiff) hudDiff.textContent = currentWave === 4 ? 'BOSS' : `W${currentWave}`;
+
+  // Core status icon & Compass arrow (points to Core, or to Pink Base when carrying!)
+  if (hudCoreStatusEl) {
+    if (inkCore.state === 'waiting') hudCoreStatusEl.textContent = `⏳${Math.ceil(Math.max(0, inkCore.timer))}`;
+    else if (inkCore.state === 'carried' && inkCore.carrier) hudCoreStatusEl.textContent = inkCore.carrier.team === 1 ? '🩷' : '💚';
+    else hudCoreStatusEl.textContent = inkCore.isGolden ? '🟡' : '⚪';
+  }
+  const humanCarrying = inkCore.state === 'carried' && inkCore.carrier === humanPlayer;
+  btnSwim.disabled = humanCarrying;
+  btnSwim.style.opacity = humanCarrying ? '0.4' : '1';
+  if (compassArrowEl && compassLabelEl) {
+    const targetX = humanCarrying ? -43.5 : inkCore.x;
+    const targetZ = humanCarrying ? 0 : inkCore.z;
+    const worldAng = Math.atan2(targetZ - humanPlayer.z, targetX - humanPlayer.x);
+    const relDeg = ((worldAng - camYaw) * 180) / Math.PI - 90;
+    compassArrowEl.style.transform = `rotate(${relDeg.toFixed(1)}deg)`;
+    compassLabelEl.textContent = humanCarrying ? 'BASE!' : (inkCore.state === 'waiting' ? 'WAIT' : 'CORE');
+  }
 }
 
 function getCombinedTeamScores() {
   const { pinkPct, greenPct } = arena.getTerritoryStats();
-  const p1Splats = teamScore[1];
-  const p2Splats = teamScore[2];
-  // Paint area contributes 0.5 pts per 1% of arena covered!
-  const p1PaintPts = Math.round(pinkPct * 0.5);
-  const p2PaintPts = Math.round(greenPct * 0.5);
   return {
-    p1Splats,
-    p2Splats,
+    p1Splats: teamScore[1],
+    p2Splats: teamScore[2],
     pinkPct,
     greenPct,
-    p1PaintPts,
-    p2PaintPts,
-    p1Total: p1Splats + p1PaintPts,
-    p2Total: p2Splats + p2PaintPts,
+    p1Total: teamScore[1],
+    p2Total: teamScore[2],
   };
 }
 
 function updateHUD() {
   updateFastHUD();
   const sc = getCombinedTeamScores();
-  hudBluePct.textContent = `🩷 ${sc.p1Splats} · ${sc.pinkPct}%`;
-  hudOrangePct.textContent = `${sc.greenPct}% · ${sc.p2Splats} 💚`;
+  hudBluePct.textContent = `🩷 ${sc.p1Total} · ${sc.pinkPct}%`;
+  hudOrangePct.textContent = `${sc.greenPct}% · ${sc.p2Total} 💚`;
   const sum = sc.p1Total + sc.p2Total;
   const pinkShare = sum > 0 ? (sc.p1Total / sum) * 100 : 50;
   turfFillBlue.style.width = `${pinkShare}%`;
   turfFillOrange.style.width = `${100 - pinkShare}%`;
-  arena.renderMinimap(minimapCtx, players);
+  arena.renderMinimap(minimapCtx, players, inkCore);
 }
 
 function endMatch() {
   mode = 'ended';
   sound.stopMusic();
   const sc = getCombinedTeamScores();
-  const pinkWon = sc.p1Total !== sc.p2Total ? sc.p1Total > sc.p2Total : sc.p1Splats >= sc.p2Splats;
+  const pinkWon = sc.p1Total !== sc.p2Total ? sc.p1Total > sc.p2Total : sc.pinkPct >= sc.greenPct;
   sound.win(pinkWon);
 
   document.getElementById('end-badge').textContent = pinkWon ? '🏆 VICTORY!' : '💥 DEFEAT';
   document.getElementById('end-title').textContent = pinkWon ? 'Pink Team Wins!' : 'Green Team Wins!';
   document.getElementById('end-blue-total').textContent = `${sc.p1Total} pts`;
   document.getElementById('end-orange-total').textContent = `${sc.p2Total} pts`;
-  document.getElementById('end-blue').textContent = `${sc.p1Splats}`;
-  document.getElementById('end-orange').textContent = `${sc.p2Splats}`;
-  document.getElementById('end-blue-paint').textContent = `${sc.pinkPct}% (+${sc.p1PaintPts})`;
-  document.getElementById('end-orange-paint').textContent = `${sc.greenPct}% (+${sc.p2PaintPts})`;
+  document.getElementById('end-blue').textContent = `${teamCaptures[1]} cap`;
+  document.getElementById('end-orange').textContent = `${teamCaptures[2]} cap`;
+  document.getElementById('end-blue-paint').textContent = `${sc.pinkPct}%`;
+  document.getElementById('end-orange-paint').textContent = `${sc.greenPct}%`;
   const rewardCoins = (humanPlayer ? humanPlayer.splats * 4 : 0) + Math.round(sc.pinkPct * 0.8) + (pinkWon ? 35 : 10);
   try {
     const prevCoins = parseInt(localStorage.getItem('inkclash_coins') || '0', 10) || 0;
@@ -1587,6 +1953,7 @@ function endMatch() {
   hudEl.classList.add('hidden');
   touchUiEl.classList.add('hidden');
   crosshairEl.classList.add('hidden');
+  coreCompassEl.classList.add('hidden');
   killFeedEl.classList.add('hidden');
   dmgPopupsEl.classList.add('hidden');
   waveBanner.classList.add('hidden');
@@ -1974,6 +2341,7 @@ function returnToMenu() {
   hudEl.classList.add('hidden');
   touchUiEl.classList.add('hidden');
   crosshairEl.classList.add('hidden');
+  coreCompassEl.classList.add('hidden');
   killFeedEl.classList.add('hidden');
   dmgPopupsEl.classList.add('hidden');
   waveBanner.classList.add('hidden');

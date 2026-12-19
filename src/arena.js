@@ -1,21 +1,27 @@
 import * as THREE from './lib/three.module.min.js';
 
-export const ARENA_W = 96; // X: -48 .. +48 (Pink -X to Green +X)
-export const ARENA_D = 56; // Z: -28 .. +28 (Left -Z to Right +Z)
+export const ARENA_W = 116; // X: -58 .. +58 (Pink -X to Green +X)
+export const ARENA_D = 64; // Z: -32 .. +32 (Left -Z to Right +Z)
 export const ARENA_HALF_X = ARENA_W / 2;
 export const ARENA_HALF_Z = ARENA_D / 2;
 export const ARENA_HALF = ARENA_HALF_X;
 
 const SPLAT_W = 1024;
-const SPLAT_H = 600;
+const SPLAT_H = 568;
 const BUMP_W = 512;
-const BUMP_H = 300;
+const BUMP_H = 284;
 const GRID_X = 128;
-const GRID_Z = 76;
+const GRID_Z = 72;
 
 export const TEAM_COLORS = {
   1: { hex: 0xff2e93, css: '#ff2e93', lightCss: '#fbcfe8', rimCss: '#9d174d', name: 'Pink' },
   2: { hex: 0x22d35a, css: '#22d35a', lightCss: '#bbf7d0', rimCss: '#15803d', name: 'Green' },
+};
+
+// Toned-down floor ink colors so characters, enemies & Cores stand out clearly!
+const FLOOR_COLORS = {
+  1: { hex: 0xd96b9e, css: '#d96b9e', lightCss: '#f3b7d3', rimCss: '#9d3b6b' },
+  2: { hex: 0x46b36f, css: '#46b36f', lightCss: '#9ee2b7', rimCss: '#256e40' },
 };
 
 function createChainLinkTex() {
@@ -165,8 +171,8 @@ export function createArena(scene) {
   let moundCursor = 0;
   const moundDummy = new THREE.Object3D();
   const teamThreeColors = {
-    1: new THREE.Color(TEAM_COLORS[1].hex),
-    2: new THREE.Color(TEAM_COLORS[2].hex),
+    1: new THREE.Color(FLOOR_COLORS[1].hex),
+    2: new THREE.Color(FLOOR_COLORS[2].hex),
   };
 
   function clearMounds() {
@@ -507,35 +513,28 @@ export function createArena(scene) {
     scene.add(m);
   }
 
-  // Paintable Playable Arena Obstacles matching exact Map 1 3-Lane Blueprint!
-  // Left Lane (-Z): 4 wide container cover rows (each paired visually)
-  // Middle Lane (Z ~ 0): 4 small container pairs + 2 mid-flank containers + 2-tier center stack + spawn half-walls
+  // Paintable Playable Arena Obstacles (expanded 116x64 layout, uncluttered center!)
   const obstacleSpecs = [
-    // Left Lane (-Z): Pink side wide cover rows
-    { x: -24, z: -19.5, w: 3.2, h: 2.8, d: 8.6, color: '#0369a1' },
-    { x: -14, z: -16.5, w: 3.2, h: 2.8, d: 8.6, color: '#be123c' },
-    // Left Lane (-Z): Green side wide cover rows
-    { x: 14, z: -16.5, w: 3.2, h: 2.8, d: 8.6, color: '#b45309' },
-    { x: 24, z: -19.5, w: 3.2, h: 2.8, d: 8.6, color: '#0369a1' },
+    // Left Lane (-Z): Pink & Green wide cover rows
+    { x: -29, z: -22.5, w: 3.2, h: 2.8, d: 8.6, color: '#0369a1' },
+    { x: -17, z: -18.5, w: 3.2, h: 2.8, d: 8.6, color: '#be123c' },
+    { x: 17, z: -18.5, w: 3.2, h: 2.8, d: 8.6, color: '#b45309' },
+    { x: 29, z: -22.5, w: 3.2, h: 2.8, d: 8.6, color: '#0369a1' },
 
-    // Middle Lane: 2 small container pairs on Pink half
-    { x: -18, z: -5.5, w: 3.2, h: 2.5, d: 3.6, color: '#0f766e' },
-    { x: -18, z: 5.5, w: 3.2, h: 2.5, d: 3.6, color: '#d97706' },
-    // Middle Lane: 2 small container pairs on Green half
-    { x: 18, z: -5.5, w: 3.2, h: 2.5, d: 3.6, color: '#be123c' },
-    { x: 18, z: 5.5, w: 3.2, h: 2.5, d: 3.6, color: '#0369a1' },
+    // Middle Lane: 2 small container pairs on Pink & Green halves
+    { x: -22, z: -6.5, w: 3.0, h: 2.4, d: 3.4, color: '#0f766e' },
+    { x: -22, z: 6.5, w: 3.0, h: 2.4, d: 3.4, color: '#d97706' },
+    { x: 22, z: -6.5, w: 3.0, h: 2.4, d: 3.4, color: '#be123c' },
+    { x: 22, z: 6.5, w: 3.0, h: 2.4, d: 3.4, color: '#0369a1' },
 
-    // Middle Lane: Centerpiece Stacked 2-Tier Container shielding the exact (0,0) Core Pedestal!
-    { x: 0, z: -4.4, w: 4.8, h: 5.2, d: 3.4, color: '#0369a1', topColor: '#ea580c' },
-    // Mid-Flanks
-    { x: 0, z: -11.5, w: 2.8, h: 2.8, d: 4.2, color: '#ea580c' },
-    { x: 0, z: 10.5, w: 2.8, h: 2.8, d: 4.6, color: '#be123c' },
+    // Clean single Centerpiece Container (reduced clutter in center!)
+    { x: 0, z: 0, w: 3.8, h: 3.6, d: 3.2, color: '#0369a1', topColor: '#ea580c' },
 
-    // Spawn Concrete Half-Walls (with wide open center ramp at Z = -6.5 .. +6.5!)
-    { x: -37.5, z: -17.5, w: 1.2, h: 2.1, d: 20.5, color: '#94a3b8' },
-    { x: -37.5, z: 17.5, w: 1.2, h: 2.1, d: 20.5, color: '#94a3b8' },
-    { x: 37.5, z: -17.5, w: 1.2, h: 2.1, d: 20.5, color: '#94a3b8' },
-    { x: 37.5, z: 17.5, w: 1.2, h: 2.1, d: 20.5, color: '#94a3b8' },
+    // Spawn Concrete Half-Walls (with wide open center ramp at Z = -7.5 .. +7.5!)
+    { x: -46.5, z: -19.5, w: 1.2, h: 2.1, d: 24.0, color: '#94a3b8' },
+    { x: -46.5, z: 19.5, w: 1.2, h: 2.1, d: 24.0, color: '#94a3b8' },
+    { x: 46.5, z: -19.5, w: 1.2, h: 2.1, d: 24.0, color: '#94a3b8' },
+    { x: 46.5, z: 19.5, w: 1.2, h: 2.1, d: 24.0, color: '#94a3b8' },
   ];
 
   const obstacles = [];
@@ -600,12 +599,12 @@ export function createArena(scene) {
 
   // Elevated Spawn Platforms + Center Spawn Ramps + Right-Lane Wooden Sniper Decks!
   const decks = [
-    // Pink & Green elevated spawn pads
-    { x: -43.5, z: 0, w: 9.0, d: 55.6, h: 0.85, matType: 'concrete' },
-    { x: 43.5, z: 0, w: 9.0, d: 55.6, h: 0.85, matType: 'concrete' },
+    // Pink & Green elevated spawn pads (expanded 116x64)
+    { x: -52.5, z: 0, w: 10.5, d: 63.6, h: 0.85, matType: 'concrete' },
+    { x: 52.5, z: 0, w: 10.5, d: 63.6, h: 0.85, matType: 'concrete' },
     // Right Lane (+Z) High-Ground Wooden Sniper Decks!
-    { x: -23.5, z: 20.5, w: 12.0, d: 11.0, h: 2.3, matType: 'wood' },
-    { x: 23.5, z: 20.5, w: 12.0, d: 11.0, h: 2.3, matType: 'wood' },
+    { x: -27.5, z: 23.5, w: 12.0, d: 11.0, h: 2.3, matType: 'wood' },
+    { x: 27.5, z: 23.5, w: 12.0, d: 11.0, h: 2.3, matType: 'wood' },
   ];
 
   const concreteDeckMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.65 });
@@ -644,11 +643,11 @@ export function createArena(scene) {
 
   // Spawn Center Ramps (from spawn platforms down into middle lane)
   const spawnRamps = [
-    { minX: -39.0, maxX: -34.5, minZ: -6.5, maxZ: 6.5, h: 0.85, dir: -1, mat: concreteDeckMat },
-    { minX: 34.5, maxX: 39.0, minZ: -6.5, maxZ: 6.5, h: 0.85, dir: 1, mat: concreteDeckMat },
+    { minX: -47.5, maxX: -43.0, minZ: -7.5, maxZ: 7.5, h: 0.85, dir: -1, mat: concreteDeckMat },
+    { minX: 43.0, maxX: 47.5, minZ: -7.5, maxZ: 7.5, h: 0.85, dir: 1, mat: concreteDeckMat },
     // Right Lane Inward Wooden Ramps ascending onto Wooden Sniper Decks!
-    { minX: -17.5, maxX: -11.5, minZ: 17.0, maxZ: 24.0, h: 2.3, dir: -1, mat: woodDeckMat },
-    { minX: 11.5, maxX: 17.5, minZ: 17.0, maxZ: 24.0, h: 2.3, dir: 1, mat: woodDeckMat },
+    { minX: -21.5, maxX: -15.5, minZ: 20.0, maxZ: 27.0, h: 2.3, dir: -1, mat: woodDeckMat },
+    { minX: 15.5, maxX: 21.5, minZ: 20.0, maxZ: 27.0, h: 2.3, dir: 1, mat: woodDeckMat },
   ];
   for (const sr of spawnRamps) {
     const rLen = sr.maxX - sr.minX;
@@ -664,10 +663,10 @@ export function createArena(scene) {
     ramps.push(sr);
   }
 
-  // 2 Glowing Blue Spring Jump Pads in Left Lane (matching blueprint!)
+  // 2 Glowing Blue Spring Jump Pads in Left Lane
   const jumpPads = [
-    { x: -33, z: -21, radius: 2.0, power: 20.0 },
-    { x: 33, z: -21, radius: 2.0, power: 20.0 },
+    { x: -39, z: -24, radius: 2.0, power: 20.0 },
+    { x: 39, z: -24, radius: 2.0, power: 20.0 },
   ];
   const padRings = [];
   for (const jp of jumpPads) {
@@ -689,36 +688,36 @@ export function createArena(scene) {
 
   resetSplat();
 
-  // Glowing Center Core Pedestal at exact (0, 0)
-  const corePedestal = new THREE.Mesh(
-    new THREE.CylinderGeometry(2.1, 2.4, 0.14, 24),
-    new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0x38bdf8, emissiveIntensity: 0.45, roughness: 0.3 })
-  );
-  corePedestal.position.set(0, 0.07, 0);
-  scene.add(corePedestal);
-
-  // Team Spawn Pads on elevated spawn platforms (-43.5 and +43.5) with glowing delivery rings
+  // Team Base Pads & Core Pedestals at -52.5 and +52.5 with glowing delivery rings
   const pinkPad = new THREE.Mesh(
     new THREE.CylinderGeometry(3.4, 3.6, 0.18, 28),
     new THREE.MeshStandardMaterial({ color: 0xff2e93, emissive: 0xdb2777, emissiveIntensity: 0.65 })
   );
-  pinkPad.position.set(-43.5, 0.94, 0);
+  pinkPad.position.set(-52.5, 0.94, 0);
   scene.add(pinkPad);
 
   const pinkBaseRing = new THREE.Mesh(
-    new THREE.RingGeometry(3.6, 4.15, 32),
-    new THREE.MeshBasicMaterial({ color: 0xf9a8d4, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+    new THREE.RingGeometry(3.6, 4.2, 32),
+    new THREE.MeshBasicMaterial({ color: 0xf9a8d4, side: THREE.DoubleSide, transparent: true, opacity: 0.92 })
   );
   pinkBaseRing.rotation.x = -Math.PI / 2;
-  pinkBaseRing.position.set(-43.5, 0.96, 0);
+  pinkBaseRing.position.set(-52.5, 0.96, 0);
   scene.add(pinkBaseRing);
 
   const greenPad = new THREE.Mesh(
     new THREE.CylinderGeometry(3.4, 3.6, 0.18, 28),
-    new THREE.MeshStandardMaterial({ color: 0x22d35a, emissive: 0x16a34a, emissiveIntensity: 0.55 })
+    new THREE.MeshStandardMaterial({ color: 0x22d35a, emissive: 0x16a34a, emissiveIntensity: 0.65 })
   );
-  greenPad.position.set(43.5, 0.94, 0);
+  greenPad.position.set(52.5, 0.94, 0);
   scene.add(greenPad);
+
+  const greenBaseRing = new THREE.Mesh(
+    new THREE.RingGeometry(3.6, 4.2, 32),
+    new THREE.MeshBasicMaterial({ color: 0x86efac, side: THREE.DoubleSide, transparent: true, opacity: 0.92 })
+  );
+  greenBaseRing.rotation.x = -Math.PI / 2;
+  greenBaseRing.position.set(52.5, 0.96, 0);
+  scene.add(greenBaseRing);
 
   function drawOrganicBlob(ctx2d, cx, cy, rPx, fillStyle) {
     ctx2d.fillStyle = fillStyle;
@@ -785,7 +784,7 @@ export function createArena(scene) {
     const cx = u * SPLAT_W;
     const cy = v * SPLAT_H;
     const rPx = (radius / ARENA_W) * SPLAT_W;
-    const tc = TEAM_COLORS[team];
+    const tc = FLOOR_COLORS[team];
 
     drawOrganicBlob(splatCtx, cx, cy, rPx * 1.09, tc.rimCss);
     const grad = splatCtx.createRadialGradient(cx - rPx * 0.22, cy - rPx * 0.22, rPx * 0.1, cx, cy, rPx * 1.15);
@@ -937,34 +936,51 @@ export function createArena(scene) {
     skyDome.position.set(x, y, z);
   }
 
-  function renderMinimap(mCtx, players, core = null) {
+  function renderMinimap(mCtx, players, cores = []) {
     const w = mCtx.canvas.width;
     const h = mCtx.canvas.height;
-    mCtx.fillStyle = '#1e293b';
+    mCtx.fillStyle = '#0f172a';
     mCtx.fillRect(0, 0, w, h);
 
-    // Crisp territory cells (high-contrast Pink vs Green so colors never blur together)
+    // Subtle toned-down paint cells so Cores & enemies stand out clearly!
     const cw = w / GRID_X;
     const ch = h / GRID_Z;
+    mCtx.globalAlpha = 0.42;
     for (let gz = 0; gz < GRID_Z; gz += 2) {
       for (let gx = 0; gx < GRID_X; gx += 2) {
         const t = territoryGrid[gz * GRID_X + gx];
         if (t === 0) continue;
-        mCtx.fillStyle = t === 1 ? '#ff2e93' : '#22d35a';
+        mCtx.fillStyle = t === 1 ? FLOOR_COLORS[1].css : FLOOR_COLORS[2].css;
         mCtx.fillRect(gx * cw, gz * ch, cw * 2 + 0.5, ch * 2 + 0.5);
       }
     }
+    mCtx.globalAlpha = 1.0;
 
-    // Obstacle silhouettes for clear lane landmarks
-    mCtx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    // Obstacle silhouettes
+    mCtx.fillStyle = 'rgba(30, 41, 59, 0.9)';
     for (const ob of obstacles) {
       const { u, v } = worldToUV(ob.minX, ob.minZ);
-      const rw = (ob.w / ARENA_W) * w;
-      const rh = (ob.d / ARENA_D) * h;
-      mCtx.fillRect(u * w, v * h, rw, rh);
+      mCtx.fillRect(u * w, v * h, (ob.w / ARENA_W) * w, (ob.d / ARENA_D) * h);
     }
 
-    // Enemy & ally dots + directional player arrow
+    // Large, clear Pink & Green Core diamonds
+    for (const c of cores) {
+      if (!c) continue;
+      const { u, v } = worldToUV(c.x, c.z);
+      const cx = u * w;
+      const cy = v * h;
+      mCtx.save();
+      mCtx.translate(cx, cy);
+      mCtx.rotate(Math.PI / 4);
+      mCtx.fillStyle = c.team === 1 ? '#ff2e93' : '#22d35a';
+      mCtx.strokeStyle = '#ffffff';
+      mCtx.lineWidth = 2;
+      mCtx.fillRect(-5, -5, 10, 10);
+      mCtx.strokeRect(-5, -5, 10, 10);
+      mCtx.restore();
+    }
+
+    // Prominent Enemy dots (bright red-ringed) + Ally dots + Yellow Player Arrow
     for (const p of players) {
       if (p.respawnTimer > 0) continue;
       const { u, v } = worldToUV(p.x, p.z);
@@ -977,40 +993,25 @@ export function createArena(scene) {
         mCtx.rotate(ang);
         mCtx.fillStyle = '#fef08a';
         mCtx.strokeStyle = '#0f172a';
-        mCtx.lineWidth = 1.6;
+        mCtx.lineWidth = 1.8;
         mCtx.beginPath();
-        mCtx.moveTo(6.5, 0);
-        mCtx.lineTo(-4.5, -4.2);
-        mCtx.lineTo(-2.5, 0);
-        mCtx.lineTo(-4.5, 4.2);
+        mCtx.moveTo(7.5, 0);
+        mCtx.lineTo(-5, -4.6);
+        mCtx.lineTo(-2.8, 0);
+        mCtx.lineTo(-5, 4.6);
         mCtx.closePath();
         mCtx.fill();
         mCtx.stroke();
         mCtx.restore();
       } else {
-        mCtx.fillStyle = p.team === 2 ? '#4ade80' : '#f9a8d4';
-        mCtx.strokeStyle = p.team === 2 ? '#7f1d1d' : '#831843';
-        mCtx.lineWidth = 1.4;
+        mCtx.fillStyle = p.team === 2 ? '#ef4444' : '#f9a8d4';
+        mCtx.strokeStyle = '#ffffff';
+        mCtx.lineWidth = 1.3;
         mCtx.beginPath();
-        mCtx.arc(px, py, p.isBoss ? 4.2 : 2.8, 0, Math.PI * 2);
+        mCtx.arc(px, py, p.team === 2 ? 4.0 : 2.8, 0, Math.PI * 2);
         mCtx.fill();
         mCtx.stroke();
       }
-    }
-
-    if (core && core.state !== 'waiting') {
-      const { u, v } = worldToUV(core.x, core.z);
-      const cx = u * w;
-      const cy = v * h;
-      mCtx.fillStyle = core.state === 'carried' && core.carrier
-        ? TEAM_COLORS[core.carrier.team].css
-        : (core.isGolden ? '#facc15' : '#ffffff');
-      mCtx.strokeStyle = '#0f172a';
-      mCtx.lineWidth = 2;
-      mCtx.beginPath();
-      mCtx.arc(cx, cy, 4.8, 0, Math.PI * 2);
-      mCtx.fill();
-      mCtx.stroke();
     }
   }
 

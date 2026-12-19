@@ -386,6 +386,23 @@ export function createStylizedCharacter(species, team, isHuman, isBoss = false) 
     group.add(ring);
   }
 
+  // Thick team outline (shows through walls & prevents blending into floor/containers!)
+  if (!isHuman) {
+    const outlineColor = team === 2 ? 0xff3b3b : 0xf472b6;
+    const outlineMat = new THREE.MeshBasicMaterial({
+      color: outlineColor,
+      side: THREE.BackSide,
+      depthTest: false,
+      depthWrite: false,
+      transparent: true,
+      opacity: team === 2 ? 0.85 : 0.45,
+    });
+    const outlineMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.58, 2.05, 12), outlineMat);
+    outlineMesh.position.y = 1.05;
+    outlineMesh.renderOrder = 1;
+    standing.add(outlineMesh);
+  }
+
   // Swim squid/blob form
   const swimBlob = new THREE.Mesh(
     new THREE.SphereGeometry(0.55, 14, 12),
@@ -395,20 +412,42 @@ export function createStylizedCharacter(species, team, isHuman, isBoss = false) 
   swimBlob.position.y = 0.25;
   swimBlob.visible = false;
 
-  // Floating 3D HP Bar above head
+  // Bigger Floating 3D Name + HP Bar above head
   const hpGroup = new THREE.Group();
-  hpGroup.position.set(0, 2.55, 0);
+  hpGroup.position.set(0, 2.75, 0);
   const hpBg = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.1, 0.16),
+    new THREE.PlaneGeometry(1.56, 0.24),
     new THREE.MeshBasicMaterial({ color: 0x0f172a, side: THREE.DoubleSide })
   );
   const hpFill = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.02, 0.1),
-    new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide })
+    new THREE.PlaneGeometry(1.44, 0.16),
+    new THREE.MeshBasicMaterial({ color: team === 2 ? 0xef4444 : color, side: THREE.DoubleSide })
   );
   hpFill.position.z = 0.01;
   hpGroup.add(hpBg);
   hpGroup.add(hpFill);
+
+  if (!isHuman) {
+    const nc = document.createElement('canvas');
+    nc.width = 192;
+    nc.height = 48;
+    const nctx = nc.getContext('2d');
+    nctx.fillStyle = team === 2 ? 'rgba(185, 28, 28, 0.88)' : 'rgba(190, 24, 93, 0.82)';
+    nctx.fillRect(8, 6, 176, 36);
+    nctx.font = 'bold 24px sans-serif';
+    nctx.textAlign = 'center';
+    nctx.textBaseline = 'middle';
+    nctx.fillStyle = '#ffffff';
+    nctx.fillText(team === 2 ? 'ENEMY' : 'ALLY', 96, 25);
+    const nTex = new THREE.CanvasTexture(nc);
+    nTex.colorSpace = THREE.SRGBColorSpace;
+    const nameTag = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.35, 0.34),
+      new THREE.MeshBasicMaterial({ map: nTex, transparent: true, side: THREE.DoubleSide })
+    );
+    nameTag.position.set(0, 0.32, 0.01);
+    hpGroup.add(nameTag);
+  }
   if (isHuman) hpGroup.visible = false;
 
   group.add(standing);

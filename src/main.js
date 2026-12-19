@@ -47,13 +47,13 @@ const btnGyro = document.getElementById('btn-gyro');
 const btnPause = document.getElementById('btn-pause');
 const specPctEl = document.getElementById('spec-pct');
 
-// Three.js Setup
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+// Three.js Setup (highp precision + crisp shadows + unified mobile/desktop quality)
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance', precision: 'highp' });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 1.12;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
@@ -64,24 +64,24 @@ const BASE_FOV = 42;
 const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 420);
 
 // Global Bounce + Golden Sun + Cool Sky Rim Lighting (3-point outdoor setup!)
-const ambientLight = new THREE.AmbientLight(0xffffff, 0.34);
+const ambientLight = new THREE.AmbientLight(0xffffff, 0.36);
 scene.add(ambientLight);
 
-const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x94a3b8, 1.32);
+const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x94a3b8, 1.3);
 scene.add(hemiLight);
 
-const dirLight = new THREE.DirectionalLight(0xfff5e4, 2.35);
+const dirLight = new THREE.DirectionalLight(0xfff5e4, 2.3);
 dirLight.position.set(42, 68, 32);
 dirLight.castShadow = true;
-dirLight.shadow.mapSize.set(2048, 2048);
+dirLight.shadow.mapSize.set(1024, 1024);
 dirLight.shadow.camera.near = 5;
 dirLight.shadow.camera.far = 165;
-dirLight.shadow.camera.left = -64;
-dirLight.shadow.camera.right = 64;
-dirLight.shadow.camera.top = 64;
-dirLight.shadow.camera.bottom = -64;
-dirLight.shadow.bias = -0.0004;
-dirLight.shadow.normalBias = 0.04;
+dirLight.shadow.camera.left = -58;
+dirLight.shadow.camera.right = 58;
+dirLight.shadow.camera.top = 58;
+dirLight.shadow.camera.bottom = -58;
+dirLight.shadow.bias = -0.0006;
+dirLight.shadow.normalBias = 0.05;
 scene.add(dirLight);
 
 const rimLight = new THREE.DirectionalLight(0xbae6fd, 0.88);
@@ -92,25 +92,21 @@ const arena = createArena(scene);
 setCharacterScene(scene);
 const obstacleMeshes = arena.obstacles.map((o) => o.mesh);
 
-// Shared thick glossy 3D liquid paint materials (wet clearcoat sheen!)
+// Shared glossy 3D liquid paint materials (Standard PBR for identical mobile/desktop rendering)
 const paintBlobMats = {
-  1: new THREE.MeshPhysicalMaterial({
+  1: new THREE.MeshStandardMaterial({
     color: TEAM_COLORS[1].hex,
     emissive: TEAM_COLORS[1].hex,
-    emissiveIntensity: 0.22,
-    roughness: 0.05,
-    metalness: 0.04,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
+    emissiveIntensity: 0.25,
+    roughness: 0.14,
+    metalness: 0.06,
   }),
-  2: new THREE.MeshPhysicalMaterial({
+  2: new THREE.MeshStandardMaterial({
     color: TEAM_COLORS[2].hex,
     emissive: TEAM_COLORS[2].hex,
-    emissiveIntensity: 0.22,
-    roughness: 0.05,
-    metalness: 0.04,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
+    emissiveIntensity: 0.25,
+    roughness: 0.14,
+    metalness: 0.06,
   }),
 };
 const paintBlobGeo = new THREE.SphereGeometry(1, 10, 10);
@@ -212,11 +208,11 @@ function applyGraphicsQuality() {
     renderer.shadowMap.enabled = false;
     dirLight.castShadow = false;
   } else if (settings.graphics === 'medium') {
-    renderer.setPixelRatio(Math.min(dpr, 1.25));
+    renderer.setPixelRatio(Math.min(dpr, 1.5));
     renderer.shadowMap.enabled = true;
     dirLight.castShadow = true;
   } else {
-    renderer.setPixelRatio(Math.min(dpr, 1.75));
+    renderer.setPixelRatio(Math.min(dpr, 2));
     renderer.shadowMap.enabled = true;
     dirLight.castShadow = true;
   }
@@ -744,14 +740,12 @@ const splashMatCache = new Map();
 function getSplashMat(colorHex) {
   let mat = splashMatCache.get(colorHex);
   if (!mat) {
-    mat = new THREE.MeshPhysicalMaterial({
+    mat = new THREE.MeshStandardMaterial({
       color: colorHex,
       emissive: colorHex,
       emissiveIntensity: 0.25,
-      roughness: 0.06,
-      metalness: 0.04,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.05,
+      roughness: 0.16,
+      metalness: 0.05,
     });
     splashMatCache.set(colorHex, mat);
   }
@@ -1807,26 +1801,39 @@ function update(dt) {
     updateFastHUD();
   }
 
-  // Off-screen Enemy Arrows + 3D->2D Floating Damage Popups
+  // Off-screen Enemy Arrows (pooled DOM nodes so zero 60fps innerHTML thrashing on mobile!)
   const projVec = new THREE.Vector3();
   const wView = window.innerWidth;
   const hView = window.innerHeight;
   if (enemyArrowsEl) {
-    let arrowHtml = '';
+    while (enemyArrowsEl.children.length < 6) {
+      const d = document.createElement('div');
+      d.className = 'enemy-arrow';
+      d.textContent = '▲';
+      d.style.display = 'none';
+      enemyArrowsEl.appendChild(d);
+    }
+    let idx = 0;
     for (const p of players) {
       if (p.team === humanPlayer.team || p.respawnTimer > 0) continue;
       projVec.set(p.x, p.y + 1.2, p.z).project(camera);
       const behind = projVec.z > 1;
       const sx = (behind ? -projVec.x : projVec.x) * 0.5 + 0.5;
       const sy = (behind ? projVec.y : -projVec.y) * 0.5 + 0.5;
-      if (behind || sx < 0.04 || sx > 0.96 || sy < 0.08 || sy > 0.92) {
+      if ((behind || sx < 0.04 || sx > 0.96 || sy < 0.08 || sy > 0.92) && idx < 6) {
         const cx = Math.max(24, Math.min(wView - 24, sx * wView));
         const cy = Math.max(58, Math.min(hView - 28, sy * hView));
         const ang = (Math.atan2(cy - hView * 0.5, cx - wView * 0.5) * 180) / Math.PI + 90;
-        arrowHtml += `<div class="enemy-arrow" style="left:${cx - 12}px;top:${cy - 12}px;transform:rotate(${ang.toFixed(0)}deg)">▲</div>`;
+        const el = enemyArrowsEl.children[idx++];
+        el.style.display = 'flex';
+        el.style.left = `${cx - 12}px`;
+        el.style.top = `${cy - 12}px`;
+        el.style.transform = `rotate(${ang.toFixed(0)}deg)`;
       }
     }
-    enemyArrowsEl.innerHTML = arrowHtml;
+    for (let k = idx; k < enemyArrowsEl.children.length; k++) {
+      enemyArrowsEl.children[k].style.display = 'none';
+    }
   }
   for (let i = floatingPopups.length - 1; i >= 0; i--) {
     const fp = floatingPopups[i];

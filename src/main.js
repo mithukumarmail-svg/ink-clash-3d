@@ -1729,7 +1729,7 @@ function update(dt) {
 
   const camDist = 4.6 + swimCamBlend * 1.6;
   const shoulderOffset = 1.25 * (1 - swimCamBlend * 0.35);
-  const camHeight = 2.15 + swimCamBlend * 0.65 - Math.sin(effPitch) * 1.6;
+  const camHeight = 2.75 + swimCamBlend * 0.65 - Math.sin(effPitch) * 1.6;
 
   let targetCamX = Math.max(-ARENA_HALF_X - 3.5, Math.min(ARENA_HALF_X + 3.5, humanPlayer.x - fx * camDist + rx * shoulderOffset));
   let targetCamZ = Math.max(-ARENA_HALF_Z - 3.5, Math.min(ARENA_HALF_Z + 3.5, humanPlayer.z - fz * camDist + rz * shoulderOffset));
@@ -1752,7 +1752,7 @@ function update(dt) {
   arena.setCameraPos(camera.position.x, camera.position.y, camera.position.z);
 
   const lookX = humanPlayer.x + fx * 12 + rx * 0.55;
-  const lookY = humanPlayer.y + 1.2 + Math.sin(effPitch) * 8.0;
+  const lookY = humanPlayer.y + 0.95 + Math.sin(effPitch) * 8.0;
   const lookZ = humanPlayer.z + fz * 12 + rz * 0.55;
   camera.lookAt(lookX, lookY, lookZ);
   camera.updateMatrixWorld();

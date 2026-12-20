@@ -33,14 +33,10 @@
       </div>
 
       <div class="turf-bar-wrap">
-        <div class="turf-top-row">
-          <span class="match-timer" id="hud-timer">10:00</span>
-          <span class="core-status-pill" id="hud-core-status" title="Ink Core Status">⚔️</span>
-        </div>
         <div class="turf-labels">
-          <span class="team-blue" id="hud-blue-pct">PINK 0% · 0/3</span>
-          <span class="turf-sep">|</span>
-          <span class="team-orange" id="hud-orange-pct">0/3 · 0% GREEN</span>
+          <span class="team-blue" id="hud-blue-pct">0% (0/3)</span>
+          <span class="match-timer" id="hud-timer">10:00</span>
+          <span class="team-orange" id="hud-orange-pct">0% (0/3)</span>
         </div>
         <div class="turf-track">
           <div class="turf-fill-blue" id="turf-fill-blue" style="width: 50%"></div>
@@ -87,8 +83,17 @@
     </div>
     <div id="wave-banner" class="wave-banner hidden">⚠️ WAVE 2: ENEMIES FASTER!</div>
     <div id="respawn-banner" class="respawn-banner hidden">
-      <div id="respawn-killer">Splatted!</div>
-      <div class="respawn-sub">Respawning in <span id="respawn-secs">3</span>s...</div>
+      <div class="respawn-ring-wrap">
+        <svg class="respawn-ring" viewBox="0 0 48 48">
+          <circle class="ring-bg" cx="24" cy="24" r="20" />
+          <circle class="ring-fg" id="respawn-ring-fg" cx="24" cy="24" r="20" />
+        </svg>
+        <span class="respawn-num" id="respawn-secs">15</span>
+      </div>
+      <div class="respawn-info">
+        <div id="respawn-killer">Splatted!</div>
+        <div class="respawn-sub" id="respawn-spec-label">Spectating Teammate...</div>
+      </div>
     </div>
 
     <!-- Mobile Twin-Stick Touch Controls -->
@@ -100,12 +105,10 @@
       </div>
 
       <div class="right-controls">
-        <div class="ability-arc">
-          <button class="abil-btn swim-btn" id="btn-swim">🏊<span>SWIM</span></button>
-          <button class="abil-btn jump-btn" id="btn-jump">🦘<span>JUMP</span></button>
-          <button class="abil-btn bomb-btn" id="btn-bomb">💣<span>BOMB</span></button>
-          <button class="abil-btn spec-btn" id="btn-special" disabled>⚡<span id="spec-pct">0%</span></button>
-        </div>
+        <button class="abil-btn bomb-btn" id="btn-bomb">💣<span>BOMB</span></button>
+        <button class="abil-btn swim-btn" id="btn-swim">🏊<span>SWIM</span></button>
+        <button class="abil-btn jump-btn" id="btn-jump">🦘<span>JUMP</span></button>
+        <button class="abil-btn spec-btn" id="btn-special" disabled>⚡<span id="spec-pct">0%</span></button>
         <button class="fire-pad-btn" id="btn-fire">🔥<span>FIRE</span></button>
       </div>
     </div>

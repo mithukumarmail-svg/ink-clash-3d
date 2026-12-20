@@ -940,13 +940,23 @@ export function createArena(scene) {
   function renderMinimap(mCtx, players, cores = []) {
     const w = mCtx.canvas.width;
     const h = mCtx.canvas.height;
-    mCtx.fillStyle = '#0f172a';
+    const cxMid = w * 0.5;
+    const cyMid = h * 0.5;
+    const rad = Math.min(w, h) * 0.5 - 2;
+
+    mCtx.clearRect(0, 0, w, h);
+    mCtx.save();
+    mCtx.beginPath();
+    mCtx.arc(cxMid, cyMid, rad, 0, Math.PI * 2);
+    mCtx.clip();
+
+    mCtx.fillStyle = 'rgba(15, 23, 42, 0.92)';
     mCtx.fillRect(0, 0, w, h);
 
     // Subtle toned-down paint cells so Cores & enemies stand out clearly!
     const cw = w / GRID_X;
     const ch = h / GRID_Z;
-    mCtx.globalAlpha = 0.42;
+    mCtx.globalAlpha = 0.48;
     for (let gz = 0; gz < GRID_Z; gz += 2) {
       for (let gx = 0; gx < GRID_X; gx += 2) {
         const t = territoryGrid[gz * GRID_X + gx];
@@ -958,11 +968,23 @@ export function createArena(scene) {
     mCtx.globalAlpha = 1.0;
 
     // Obstacle silhouettes
-    mCtx.fillStyle = 'rgba(30, 41, 59, 0.9)';
+    mCtx.fillStyle = 'rgba(51, 65, 85, 0.85)';
     for (const ob of obstacles) {
       const { u, v } = worldToUV(ob.minX, ob.minZ);
       mCtx.fillRect(u * w, v * h, (ob.w / ARENA_W) * w, (ob.d / ARENA_D) * h);
     }
+
+    // Subtle radar rings & crosshair lines
+    mCtx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    mCtx.lineWidth = 1;
+    mCtx.beginPath();
+    mCtx.arc(cxMid, cyMid, rad * 0.35, 0, Math.PI * 2);
+    mCtx.arc(cxMid, cyMid, rad * 0.7, 0, Math.PI * 2);
+    mCtx.moveTo(cxMid, 0);
+    mCtx.lineTo(cxMid, h);
+    mCtx.moveTo(0, cyMid);
+    mCtx.lineTo(w, cyMid);
+    mCtx.stroke();
 
     // Large, clear Pink & Green Core diamonds
     for (const c of cores) {
@@ -981,7 +1003,7 @@ export function createArena(scene) {
       mCtx.restore();
     }
 
-    // Prominent Enemy dots (bright red-ringed) + Ally dots + Yellow Player Arrow
+    // Prominent Enemy dots (bright red-ringed) + Ally dots + Cyan/Yellow Player Arrow
     for (const p of players) {
       if (p.respawnTimer > 0) continue;
       const { u, v } = worldToUV(p.x, p.z);
@@ -992,8 +1014,8 @@ export function createArena(scene) {
         mCtx.save();
         mCtx.translate(px, py);
         mCtx.rotate(ang);
-        mCtx.fillStyle = '#fef08a';
-        mCtx.strokeStyle = '#0f172a';
+        mCtx.fillStyle = '#38bdf8';
+        mCtx.strokeStyle = '#ffffff';
         mCtx.lineWidth = 1.8;
         mCtx.beginPath();
         mCtx.moveTo(7.5, 0);
@@ -1014,6 +1036,7 @@ export function createArena(scene) {
         mCtx.stroke();
       }
     }
+    mCtx.restore();
   }
 
   function isPointOnRamp(x, z) {

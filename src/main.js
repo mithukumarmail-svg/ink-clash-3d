@@ -555,10 +555,6 @@ function fireWeapon(actor) {
 
   if (actor.isHuman) {
     sound.shoot(w.id);
-    muzzleFlashMesh.material.color.setHex(TEAM_COLORS[actor.team].hex);
-    muzzleFlashMesh.position.set(actor.x + actor.aimX * 0.85, actor.y + 0.95, actor.z + actor.aimZ * 0.85);
-    muzzleFlashMesh.visible = true;
-    muzzleFlashTimer = 0.055;
     // Clean tactile camera kickback & subtle harmonic pop (never jitters aiming!)
     camKickBack = Math.min(0.18, camKickBack + (w.id === 'jet' ? 0.12 : w.id === 'spreader' ? 0.09 : 0.055));
     camRecoilPitch = Math.min(0.018, camRecoilPitch + (w.id === 'jet' ? 0.012 : 0.005));
@@ -569,11 +565,6 @@ function fireWeapon(actor) {
   const startX = actor.x + actor.aimX * 0.65;
   const startY = actor.y + 0.95;
   const startZ = actor.z + actor.aimZ * 0.65;
-
-  if (actor.isHuman) {
-    // Brief muzzle flash splash
-    spawnSplash(startX, startY, startZ, 0xfef08a, 1);
-  }
 
   let baseVx = actor.aimX * w.speed;
   let baseVy = 3.2;
@@ -1399,8 +1390,8 @@ function update(dt) {
       mz = botMove.mz;
     }
 
-    // Ink surface effects & Carrier Speed Rules (80% neutral, 100% own ink, 40% enemy ink; Swim disabled!)
-    const inkUnder = arena.getInkAt(p.x, p.z);
+    // Ink surface effects only when actually touching ground-level paint (ignore paint under ramps/decks!)
+    const inkUnder = p.y <= 0.28 ? arena.getInkAt(p.x, p.z) : 0;
     const waveCfg = getWaveConfig();
     const isCarryingCore = Boolean(getCarriedCore(p));
     if (isCarryingCore) p.swimming = false;

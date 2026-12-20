@@ -29,6 +29,7 @@ const dmgPopupsEl = document.getElementById('dmg-popups');
 const minimapCanvas = document.getElementById('minimap');
 const minimapCtx = minimapCanvas.getContext('2d');
 const damageFlashEl = document.getElementById('damage-flash');
+const teleportFlashEl = document.getElementById('teleport-flash');
 const lowHpSplatsEl = document.getElementById('low-hp-splats');
 const touchUiEl = document.getElementById('touch-ui');
 
@@ -373,6 +374,7 @@ function showCoreBanner(text, dur = 2.0) {
 let hitmarkerTimer = 0;
 let dmgVignetteTimer = 0;
 let dmgVignetteTeam = 2;
+let teleportFlashTimer = 0;
 let lockedEnemy = null;
 let lastTime = 0;
 let territorySyncTimer = 0;
@@ -580,6 +582,8 @@ function startMatch() {
   }
   hitmarkerTimer = 0;
   dmgVignetteTimer = 0;
+  teleportFlashTimer = 0;
+  if (teleportFlashEl) teleportFlashEl.classList.add('hidden');
   clearPortals();
   portalSpawnTimer = 8 + Math.random() * 4;
   lockedEnemy = null;
@@ -1477,6 +1481,14 @@ function update(dt) {
   if (dmgVignetteTimer > 0) {
     dmgVignetteTimer = Math.max(0, dmgVignetteTimer - dt);
   }
+  if (teleportFlashTimer > 0) {
+    teleportFlashTimer = Math.max(0, teleportFlashTimer - dt);
+    if (teleportFlashEl) {
+      teleportFlashEl.classList.remove('hidden');
+      teleportFlashEl.style.opacity = Math.min(1, teleportFlashTimer / 0.45).toFixed(2);
+      if (teleportFlashTimer <= 0) teleportFlashEl.classList.add('hidden');
+    }
+  }
   if (muzzleFlashTimer > 0) {
     muzzleFlashTimer -= dt;
     if (muzzleFlashTimer <= 0) muzzleFlashMesh.visible = false;
@@ -1609,7 +1621,7 @@ function update(dt) {
     const isCarryingCore = Boolean(getCarriedCore(p));
     if (isCarryingCore) p.swimming = false;
 
-    let speed = p.isHuman ? 10.4 : (p.team === 2 ? waveCfg.botSpeed : 8.4);
+    let speed = p.isHuman ? 9.9 : (p.team === 2 ? waveCfg.botSpeed : 8.4);
     let takingInkDamage = false;
     if (isCarryingCore) {
       if (inkUnder === p.team) speed *= 1.0;
@@ -1621,8 +1633,8 @@ function update(dt) {
       }
       p.ink = Math.min(100, p.ink + 8 * dt);
     } else if (p.swimming && inkUnder === p.team) {
-      // Balanced Swim: 14.5 speed & +9 HP/s heal only after 0.6s out of combat!
-      speed = p.isHuman ? 14.5 : 11.6;
+      // Balanced Swim: 13.8 speed for human & +9 HP/s heal only after 0.6s out of combat!
+      speed = p.isHuman ? 13.8 : 11.6;
       p.ink = Math.min(100, p.ink + 42 * dt);
       if (p.lastHurtTimer > 0.6) {
         p.hp = Math.min(p.maxHp, p.hp + 9 * dt);
@@ -1943,7 +1955,7 @@ function update(dt) {
   const rx = -Math.sin(activeYaw);
   const rz = Math.cos(activeYaw);
 
-  const camDist = 6.0 + swimCamBlend * 2.0;
+  const camDist = 9.0 + swimCamBlend * 2.0;
   const shoulderOffset = 1.25 * (1 - swimCamBlend * 0.35);
   const camHeight = 3.25 + swimCamBlend * 0.65 - Math.sin(effPitch) * 1.6;
 
@@ -2226,15 +2238,23 @@ function clearPortals() {
 function spawnLandingRing(x, z) {
   const grp = new THREE.Group();
   const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.8, 1.3, 28),
-    new THREE.MeshBasicMaterial({ color: 0x22d3ee, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false })
+    new THREE.RingGeometry(0.85, 1.45, 32),
+    new THREE.MeshBasicMaterial({ color: 0x00f5ff, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false })
   );
   ring.rotation.x = -Math.PI / 2;
+  const goldRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.4, 0.75, 28),
+    new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false })
+  );
+  goldRing.rotation.x = -Math.PI / 2;
   grp.add(ring);
+  grp.add(goldRing);
   const y = arena.getFloorHeightAt(x, z) + 0.09;
   grp.position.set(x, y, z);
   scene.add(grp);
-  portals.push({ type: 'landing', group: grp, ring, timer: 0.5 });
+  spawnSplash(x, y + 0.8, z, 0x00f5ff, 8);
+  spawnSplash(x, y + 0.8, z, 0xfde047, 6);
+  portals.push({ type: 'landing', group: grp, ring, goldRing, timer: 0.6 });
 }
 
 function spawnRandomPortal() {
@@ -2254,21 +2274,31 @@ function spawnRandomPortal() {
 
   const grp = new THREE.Group();
   const outerRing = new THREE.Mesh(
-    new THREE.RingGeometry(1.1, 1.5, 32),
-    new THREE.MeshBasicMaterial({ color: 0x06b6d4, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false })
+    new THREE.RingGeometry(1.15, 1.55, 32),
+    new THREE.MeshBasicMaterial({ color: 0x00f5ff, side: THREE.DoubleSide, transparent: true, opacity: 0.96, depthWrite: false })
   );
   outerRing.rotation.x = -Math.PI / 2;
   const innerRing = new THREE.Mesh(
-    new THREE.RingGeometry(0.2, 1.05, 32),
-    new THREE.MeshBasicMaterial({ color: 0xa855f7, side: THREE.DoubleSide, transparent: true, opacity: 0.65, depthWrite: false })
+    new THREE.RingGeometry(0.28, 1.08, 32),
+    new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false })
   );
   innerRing.rotation.x = -Math.PI / 2;
-  innerRing.scale.setScalar(0.15);
   const vortexCol = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.95, 1.3, 4.5, 16, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.34, side: THREE.DoubleSide, depthWrite: false })
+    new THREE.CylinderGeometry(1.05, 1.4, 5.2, 16, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0x00f5ff, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false })
   );
-  vortexCol.position.y = 2.25;
+  vortexCol.position.y = 2.6;
+  const orbs = [];
+  for (let k = 0; k < 4; k++) {
+    const ang = (k / 4) * Math.PI * 2;
+    const orb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 8, 8),
+      new THREE.MeshBasicMaterial({ color: k % 2 === 0 ? 0x00f5ff : 0xfde047 })
+    );
+    orb.position.set(Math.cos(ang) * 1.35, 0.35, Math.sin(ang) * 1.35);
+    grp.add(orb);
+    orbs.push(orb);
+  }
   grp.add(outerRing);
   grp.add(innerRing);
   grp.add(vortexCol);
@@ -2276,7 +2306,7 @@ function spawnRandomPortal() {
   scene.add(grp);
 
   if (target.isHuman) {
-    showCoreBanner('🌀 PORTAL OPENING! Move out to dodge!', 1.5);
+    showCoreBanner('🌀 PORTAL LOCKING ON! Run out to dodge!', 1.5);
   }
   if (target.isHuman || Math.hypot(target.x - humanPlayer.x, target.z - humanPlayer.z) < 32) {
     sound.portalCharge();
@@ -2294,6 +2324,7 @@ function spawnRandomPortal() {
     outerRing,
     innerRing,
     vortexCol,
+    orbs,
   });
 }
 
@@ -2308,8 +2339,10 @@ function updatePortals(dt) {
     const pt = portals[i];
     if (pt.type === 'landing') {
       pt.timer -= dt;
-      pt.ring.material.opacity = Math.max(0, pt.timer / 0.5);
-      pt.group.scale.setScalar(1.0 + (0.5 - pt.timer) * 0.9);
+      const op = Math.max(0, pt.timer / 0.6);
+      pt.ring.material.opacity = op;
+      if (pt.goldRing) pt.goldRing.material.opacity = op;
+      pt.group.scale.setScalar(1.0 + (0.6 - pt.timer) * 1.2);
       if (pt.timer <= 0) {
         scene.remove(pt.group);
         portals.splice(i, 1);
@@ -2317,21 +2350,25 @@ function updatePortals(dt) {
       continue;
     }
 
-    pt.group.rotation.y += dt * (pt.state === 'warning' ? 3.5 : 7.0);
+    pt.group.rotation.y += dt * (pt.state === 'warning' ? 4.5 : 9.0);
     if (pt.state === 'warning') {
       pt.warningTimer -= dt;
       const prog = Math.min(1, 1 - pt.warningTimer / 1.5);
-      pt.innerRing.scale.setScalar(0.15 + prog * 0.85);
+      // Contracting gold charge-up ring + rising cyan vortex column
+      pt.innerRing.scale.setScalar(1.1 - prog * 0.85);
+      pt.vortexCol.material.opacity = 0.14 + prog * 0.45;
+      pt.vortexCol.scale.set(1.15 - prog * 0.3, 1, 1.15 - prog * 0.3);
+      if (pt.orbs) {
+        pt.orbs.forEach((o, idx) => { o.position.y = 0.25 + prog * 1.4 + Math.sin(envTime * 10 + idx) * 0.15; });
+      }
       if (pt.warningTimer <= 0) {
         const tgt = pt.target;
         const stillInside = tgt && tgt.respawnTimer <= 0 && Math.hypot(tgt.x - pt.x, tgt.z - pt.z) <= 1.85;
         if (!stillInside) {
-          // Dodged! Cancel teleportation cleanly
           scene.remove(pt.group);
           portals.splice(i, 1);
           continue;
         }
-        // Core Carrier Safety Rule: force-drop Core at original spot if picked up mid-warning
         const carried = getCarriedCore(tgt);
         if (carried) {
           carried.state = 'dropped';
@@ -2346,34 +2383,37 @@ function updatePortals(dt) {
           carried.returnTimer = 10.0;
           sound.coreDrop();
         }
-        // Departure VFX + Safe Landing Point
-        spawnSplash(pt.x, pt.y + 0.9, pt.z, 0x22d3ee, 10);
+        // Departure electric cyan + gold burst
+        spawnSplash(pt.x, pt.y + 0.9, pt.z, 0x00f5ff, 12);
+        spawnSplash(pt.x, pt.y + 1.1, pt.z, 0xfde047, 8);
         const safeOpts = PORTAL_LANDING_POINTS.filter((lp) => Math.hypot(lp.x - pt.x, lp.z - pt.z) > 18 && isSafePortalSpot(lp.x, lp.z));
         const dest = safeOpts.length > 0 ? safeOpts[Math.floor(Math.random() * safeOpts.length)] : PORTAL_LANDING_POINTS[0];
         tgt.x = dest.x;
         tgt.z = dest.z;
         tgt.y = arena.getFloorHeightAt(dest.x, dest.z) + 0.85;
-        tgt.vy = 4.5;
-        tgt.teleportPopTimer = 0.45;
-        tgt.portalCooldown = 15 + Math.random() * 5; // 15-20s cooldown
+        tgt.vy = 5.0;
+        tgt.teleportPopTimer = 0.5;
+        tgt.portalCooldown = 15 + Math.random() * 5;
         spawnLandingRing(dest.x, dest.z);
         if (tgt.isHuman) {
+          teleportFlashTimer = 0.65;
+          camFovOffset = 14;
+          showCoreBanner('⚡ TELEPORTED!', 1.2);
           vibrate([25, 15, 35]);
         }
         sound.portalWarp();
 
-        // Transform ring into glowing active vortex for 3.5 seconds
         pt.state = 'active';
-        pt.outerRing.material.color.setHex(0xc084fc);
-        pt.innerRing.material.opacity = 0.85;
-        if (pt.vortexCol) {
-          pt.vortexCol.material.color.setHex(0xc084fc);
-          pt.vortexCol.material.opacity = 0.55;
-        }
+        pt.outerRing.material.color.setHex(0xfde047);
+        pt.innerRing.material.color.setHex(0x00f5ff);
+        pt.innerRing.material.opacity = 0.9;
+        pt.vortexCol.material.color.setHex(0xfde047);
+        pt.vortexCol.material.opacity = 0.52;
       }
     } else if (pt.state === 'active') {
       pt.activeTimer -= dt;
-      pt.innerRing.scale.setScalar(0.85 + Math.sin(envTime * 14) * 0.15);
+      pt.innerRing.scale.setScalar(0.85 + Math.sin(envTime * 16) * 0.2);
+      pt.vortexCol.material.opacity = Math.max(0, 0.52 * (pt.activeTimer / 3.5));
       if (pt.activeTimer <= 0) {
         scene.remove(pt.group);
         portals.splice(i, 1);

@@ -17,20 +17,30 @@
     <!-- Top Match HUD -->
     <div id="hud" class="hidden">
       <div class="hud-left">
-        <div class="hp-bar-pill" id="hud-hp-wrap">
-          <span class="hp-icon">❤️</span>
-          <div class="hp-track"><div class="hp-fill" id="hud-hp-fill" style="width:100%"></div></div>
-          <span class="hp-val" id="hud-hp">100</span>
+        <div class="hud-avatar" id="hud-avatar">🦆</div>
+        <div class="hud-bars">
+          <div class="hud-bar-row" id="hud-hp-wrap">
+            <span class="bar-ico">❤️</span>
+            <div class="hp-track"><div class="hp-fill" id="hud-hp-fill" style="width:100%"></div></div>
+            <span class="bar-val" id="hud-hp">100</span>
+          </div>
+          <div class="hud-bar-row">
+            <span class="bar-ico">🔋</span>
+            <div class="ink-track"><div class="ink-fill" id="hud-ink-fill" style="width:100%"></div></div>
+            <span class="bar-val" id="hud-ink">100%</span>
+          </div>
         </div>
-        <div class="pill compact-pill" id="hud-ink">💧 100%</div>
       </div>
 
       <div class="turf-bar-wrap">
+        <div class="turf-top-row">
+          <span class="match-timer" id="hud-timer">10:00</span>
+          <span class="core-status-pill" id="hud-core-status" title="Ink Core Status">⚔️</span>
+        </div>
         <div class="turf-labels">
-          <span class="team-blue" id="hud-blue-pct">🩷 0 · 0%</span>
-          <span class="core-status-pill" id="hud-core-status" title="Ink Core Status">⚪</span>
-          <span class="match-timer" id="hud-timer">4:00</span>
-          <span class="team-orange" id="hud-orange-pct">0% · 0 💚</span>
+          <span class="team-blue" id="hud-blue-pct">PINK 0% · 0/3</span>
+          <span class="turf-sep">|</span>
+          <span class="team-orange" id="hud-orange-pct">0/3 · 0% GREEN</span>
         </div>
         <div class="turf-track">
           <div class="turf-fill-blue" id="turf-fill-blue" style="width: 50%"></div>
@@ -66,14 +76,14 @@
     <div id="enemy-arrows" class="enemy-arrows hidden"></div>
     <div id="kill-feed" class="kill-feed hidden"></div>
     <div id="dmg-popups" class="dmg-popups hidden"></div>
-    <canvas id="minimap" class="minimap hidden" width="180" height="104"></canvas>
+    <canvas id="minimap" class="minimap hidden" width="128" height="128"></canvas>
     <div id="damage-flash" class="damage-flash hidden"></div>
     <div id="low-hp-splats" class="low-hp-splats hidden"></div>
 
     <!-- Countdown, Respawn & Escalation Banners -->
     <div id="countdown-overlay" class="countdown-overlay hidden">
       <div class="countdown-num" id="countdown-num">5</div>
-      <div class="countdown-obj" id="countdown-obj">OBJECTIVE: Steal Green's Core &amp; return it to Pink Base! First to 30 pts wins!</div>
+      <div class="countdown-obj" id="countdown-obj">OBJECTIVE: Capture 3 Green Cores to win! (10:00 limit)</div>
     </div>
     <div id="wave-banner" class="wave-banner hidden">⚠️ WAVE 2: ENEMIES FASTER!</div>
     <div id="respawn-banner" class="respawn-banner hidden">

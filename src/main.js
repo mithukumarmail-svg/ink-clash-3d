@@ -284,8 +284,17 @@ function createTeamCore(team, homeX) {
     new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 1.0 })
   );
   beacon.visible = false;
+
+  const dropRing = new THREE.Mesh(
+    new THREE.RingGeometry(1.05, 1.38, 32),
+    new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, transparent: true, opacity: 0.88, depthWrite: false })
+  );
+  dropRing.rotation.x = -Math.PI / 2;
+  dropRing.visible = false;
+
   scene.add(grp);
   scene.add(beacon);
+  scene.add(dropRing);
 
   return {
     team,
@@ -305,6 +314,7 @@ function createTeamCore(team, homeX) {
     group: grp,
     ring,
     beacon,
+    dropRing,
   };
 }
 
@@ -866,7 +876,7 @@ function damageActor(victim, amount, attacker) {
   if (victim.isHuman) {
     camShake = Math.max(camShake, 0.16);
     vibrate(30);
-    dmgVignetteTimer = 0.36;
+    dmgVignetteTimer = 0.47;
     dmgVignetteTeam = attacker && attacker.team ? attacker.team : (victim.team === 1 ? 2 : 1);
     if (attacker && attacker.x !== undefined) showDamageDirection(attacker);
   }
@@ -886,7 +896,7 @@ function damageActor(victim, amount, attacker) {
     const carried = getCarriedCore(victim);
     const wasCarrier = Boolean(carried);
     victim.hp = 0;
-    victim.respawnTimer = 3.0;
+    victim.respawnTimer = victim.isHuman ? 15.0 : 4.0;
     victim.group.visible = false;
     if (carried) {
       carried.state = 'dropped';
@@ -1196,6 +1206,22 @@ function updateTeamCores(dt) {
       c.group.rotation.y += dt * 2.4;
       c.ring.rotation.z += dt * 1.8;
 
+      if (c.state === 'dropped') {
+        const floorR = arena.getFloorHeightAt(c.x, c.z);
+        c.dropRing.position.set(c.x, floorR + 0.08, c.z);
+        const frac = Math.max(0.1, c.returnTimer / 10.0);
+        c.dropRing.scale.setScalar(0.55 + 0.65 * frac);
+        if (c.returnTimer <= 3.0) {
+          c.dropRing.material.color.setHex(0xef4444);
+          c.dropRing.visible = Math.floor(envTime * 10) % 2 === 0;
+        } else {
+          c.dropRing.material.color.setHex(0xfef08a);
+          c.dropRing.visible = true;
+        }
+      } else {
+        c.dropRing.visible = false;
+      }
+
       if (c.pickupGrace <= 0) {
         for (const p of players) {
           if (p.respawnTimer > 0 || p.pickupLockTimer > 0) continue;
@@ -1238,6 +1264,7 @@ function updateTeamCores(dt) {
       c.group.rotation.y += dt * 3.2;
 
       c.beacon.visible = true;
+      c.dropRing.visible = false;
       c.beacon.position.set(car.x, car.y + 3.4 + Math.sin(envTime * 5) * 0.2, car.z);
       c.beacon.rotation.y += dt * 3.0;
 
@@ -1331,6 +1358,13 @@ function update(dt) {
       if (p.isHuman) {
         respawnBanner.classList.remove('hidden');
         respawnSecs.textContent = Math.ceil(Math.max(0, p.respawnTimer));
+        const ringFg = document.getElementById('respawn-ring-fg');
+        if (ringFg) ringFg.style.strokeDashoffset = (125.6 * (1 - Math.max(0, p.respawnTimer) / 15.0)).toFixed(1);
+        const specEl = document.getElementById('respawn-spec-label');
+        if (specEl) {
+          const mate = players.find((pl) => pl.team === p.team && !pl.isHuman && pl.respawnTimer <= 0);
+          specEl.textContent = mate ? 'Spectating Teammate...' : 'Returning to Base...';
+        }
       }
       if (p.respawnTimer <= 0) {
         p.x = p.spawnX;
@@ -1460,7 +1494,7 @@ function update(dt) {
           hurtSoundCooldown = 0.4;
           sound.hurt();
         }
-        dmgVignetteTimer = Math.max(dmgVignetteTimer, 0.22);
+        dmgVignetteTimer = 0.47;
         dmgVignetteTeam = inkUnder;
       }
       if (p.hp <= 0) damageActor(p, 999, { team: inkUnder, splats: 0, special: 0, isHuman: false });
@@ -1469,7 +1503,13 @@ function update(dt) {
       if (dmgVignetteTimer > 0) {
         damageFlashEl.classList.remove('hidden');
         damageFlashEl.dataset.team = dmgVignetteTeam === 1 ? 'pink' : 'green';
-        damageFlashEl.style.opacity = Math.min(1, dmgVignetteTimer / 0.28).toFixed(2);
+        let vigOp = 1;
+        if (dmgVignetteTimer < 0.38) {
+          vigOp = dmgVignetteTimer > 0.05
+            ? 0.35 + 0.65 * ((dmgVignetteTimer - 0.05) / 0.33)
+            : (dmgVignetteTimer / 0.05) * 0.35;
+        }
+        damageFlashEl.style.opacity = Math.max(0, Math.min(1, vigOp)).toFixed(2);
       } else {
         damageFlashEl.classList.add('hidden');
       }
@@ -1730,28 +1770,34 @@ function update(dt) {
     camera.updateProjectionMatrix();
   }
 
-  const effPitch = Math.max(-0.68, Math.min(0.42, camPitch));
-  const fx = Math.cos(camYaw);
-  const fz = Math.sin(camYaw);
-  const rx = -Math.sin(camYaw);
-  const rz = Math.cos(camYaw);
+  const spectateMate = humanPlayer.respawnTimer > 0
+    ? players.find((pl) => pl.team === humanPlayer.team && !pl.isHuman && pl.respawnTimer <= 0)
+    : null;
+  const camTarget = spectateMate || humanPlayer;
+  const activeYaw = spectateMate ? Math.atan2(spectateMate.aimZ, spectateMate.aimX) : camYaw;
+
+  const effPitch = Math.max(-0.68, Math.min(0.42, spectateMate ? -0.12 : camPitch));
+  const fx = Math.cos(activeYaw);
+  const fz = Math.sin(activeYaw);
+  const rx = -Math.sin(activeYaw);
+  const rz = Math.cos(activeYaw);
 
   const camDist = 5.5 + swimCamBlend * 2.0;
   const shoulderOffset = 1.25 * (1 - swimCamBlend * 0.35);
   const camHeight = 2.75 + swimCamBlend * 0.65 - Math.sin(effPitch) * 1.6;
 
-  let targetCamX = Math.max(-ARENA_HALF_X - 3.5, Math.min(ARENA_HALF_X + 3.5, humanPlayer.x - fx * camDist + rx * shoulderOffset));
-  let targetCamZ = Math.max(-ARENA_HALF_Z - 3.5, Math.min(ARENA_HALF_Z + 3.5, humanPlayer.z - fz * camDist + rz * shoulderOffset));
-  let targetCamY = Math.max(1.0, humanPlayer.y + camHeight);
+  let targetCamX = Math.max(-ARENA_HALF_X - 3.5, Math.min(ARENA_HALF_X + 3.5, camTarget.x - fx * camDist + rx * shoulderOffset));
+  let targetCamZ = Math.max(-ARENA_HALF_Z - 3.5, Math.min(ARENA_HALF_Z + 3.5, camTarget.z - fz * camDist + rz * shoulderOffset));
+  let targetCamY = Math.max(1.0, camTarget.y + camHeight);
 
   // Spring-arm camera collision: pull camera in front of containers/walls so it never clips inside objects!
-  const camOriginY = humanPlayer.y + 1.25;
-  const camWallHit = arena.segmentHitsObstacle(humanPlayer.x, camOriginY, humanPlayer.z, targetCamX, targetCamY, targetCamZ);
+  const camOriginY = camTarget.y + 1.25;
+  const camWallHit = arena.segmentHitsObstacle(camTarget.x, camOriginY, camTarget.z, targetCamX, targetCamY, targetCamZ);
   if (camWallHit && camWallHit.t < 0.98) {
     const safeT = Math.max(0.28, camWallHit.t * 0.86);
-    targetCamX = humanPlayer.x + (targetCamX - humanPlayer.x) * safeT;
+    targetCamX = camTarget.x + (targetCamX - camTarget.x) * safeT;
     targetCamY = camOriginY + (targetCamY - camOriginY) * safeT;
-    targetCamZ = humanPlayer.z + (targetCamZ - humanPlayer.z) * safeT;
+    targetCamZ = camTarget.z + (targetCamZ - camTarget.z) * safeT;
   }
 
   // Move camera cleanly FIRST (without recoil/kick/shake) so raycast aiming never jitters or drifts!
@@ -1760,9 +1806,9 @@ function update(dt) {
   camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, dt * 24);
   arena.setCameraPos(camera.position.x, camera.position.y, camera.position.z);
 
-  const lookX = humanPlayer.x + fx * 12 + rx * 0.55;
-  const lookY = humanPlayer.y + 0.95 + Math.sin(effPitch) * 8.0;
-  const lookZ = humanPlayer.z + fz * 12 + rz * 0.55;
+  const lookX = camTarget.x + fx * 12 + rx * 0.55;
+  const lookY = camTarget.y + 0.95 + Math.sin(effPitch) * 8.0;
+  const lookZ = camTarget.z + fz * 12 + rz * 0.55;
   camera.lookAt(lookX, lookY, lookZ);
   camera.updateMatrixWorld();
 
@@ -1960,7 +2006,9 @@ function updateFastHUD() {
   }
   btnSwim.disabled = humanCarrying;
   btnSwim.style.opacity = humanCarrying ? '0.4' : '1';
-  if (compassArrowEl && compassLabelEl) {
+  if (coreCompassEl && compassArrowEl && compassLabelEl) {
+    const compassActive = humanCarrying || pinkCore.state === 'carried' || greenCore.state === 'carried' || greenCore.state === 'dropped';
+    coreCompassEl.classList.toggle('hidden', !compassActive);
     const targetX = humanCarrying ? -52.5 : (pinkCore.state === 'carried' ? pinkCore.x : greenCore.x);
     const targetZ = humanCarrying ? 0 : (pinkCore.state === 'carried' ? pinkCore.z : greenCore.z);
     const worldAng = Math.atan2(targetZ - humanPlayer.z, targetX - humanPlayer.x);
@@ -1985,8 +2033,8 @@ function getCombinedTeamScores() {
 function updateHUD() {
   updateFastHUD();
   const sc = getCombinedTeamScores();
-  hudBluePct.textContent = `PINK ${sc.pinkPct}% · ${teamCaptures[1]}/${WIN_CORES}`;
-  hudOrangePct.textContent = `${teamCaptures[2]}/${WIN_CORES} · ${sc.greenPct}% GREEN`;
+  hudBluePct.textContent = `${sc.pinkPct}% (${teamCaptures[1]}/${WIN_CORES})`;
+  hudOrangePct.textContent = `${sc.greenPct}% (${teamCaptures[2]}/${WIN_CORES})`;
   const sum = sc.p1Total + sc.p2Total;
   const pinkShare = sum > 0 ? (sc.p1Total / sum) * 100 : 50;
   turfFillBlue.style.width = `${pinkShare}%`;

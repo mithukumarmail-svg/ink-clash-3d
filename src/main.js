@@ -60,7 +60,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xbae6fd);
 scene.fog = new THREE.Fog(0xbae6fd, 115, 290);
 
-const BASE_FOV = 42;
+const BASE_FOV = 35;
 const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 420);
 
 // Global Bounce + Golden Sun + Cool Sky Rim Lighting (3-point outdoor setup!)
@@ -415,6 +415,7 @@ function spawnCharacter(team, isHuman, weaponId, index) {
     spawnZ,
     aimX: team === 1 ? 1 : -1,
     aimZ: 0,
+    prevAimYaw: team === 1 ? 0 : Math.PI,
     hp: maxHp,
     maxHp,
     ink: 100,
@@ -518,8 +519,8 @@ function startMatch() {
   countdownNumEl.textContent = '5';
   resetGyroFilter();
   sound.startMusic();
-  camera.position.set(humanPlayer.x - 5.4, 3.2, humanPlayer.z + 0.85);
-  camera.lookAt(humanPlayer.x + 10, 1.15, humanPlayer.z);
+  camera.position.set(humanPlayer.x - 4.6, 3.0, humanPlayer.z + 1.25);
+  camera.lookAt(humanPlayer.x + 10, 1.2, humanPlayer.z + 0.55);
   mode = 'playing';
   overlayEl.classList.add('hidden');
   hudEl.classList.remove('hidden');
@@ -761,20 +762,41 @@ function spawnSplash(x, y, z, colorHex, count = 6) {
   const mat = getSplashMat(colorHex);
   for (let i = 0; i < n; i++) {
     const mesh = new THREE.Mesh(paintBlobGeo, mat);
-    const s = 0.14 + Math.random() * 0.12;
-    mesh.scale.set(s, s * 1.15, s * 1.35);
+    const s = 0.12 + Math.random() * 0.1;
+    mesh.scale.set(s, s * 1.1, s * 1.3);
     mesh.position.set(x, y, z);
     scene.add(mesh);
     const a = Math.random() * Math.PI * 2;
-    const sp = 2.2 + Math.random() * 5.2;
+    const sp = 2.2 + Math.random() * 5.0;
     splashParticles.push({
       mesh,
       vx: Math.cos(a) * sp,
-      vy: 3.2 + Math.random() * 4.4,
+      vy: 3.0 + Math.random() * 4.0,
       vz: Math.sin(a) * sp,
-      life: 0.36,
+      life: 0.34,
+      shrink: false,
     });
   }
+}
+
+function spawnFootSplash(x, y, z, colorHex, dirX, dirZ) {
+  const maxParticles = settings.graphics === 'low' ? 24 : 48;
+  if (splashParticles.length >= maxParticles) return;
+  const mat = getSplashMat(colorHex);
+  const mesh = new THREE.Mesh(paintBlobGeo, mat);
+  // Tiny, flat liquid streak right behind the heels (never round balloons!)
+  mesh.scale.set(0.045, 0.024, 0.14);
+  mesh.position.set(x, y, z);
+  mesh.lookAt(x - dirX, y + 0.1, z - dirZ);
+  scene.add(mesh);
+  splashParticles.push({
+    mesh,
+    vx: -dirX * (1.2 + Math.random() * 1.2) + (Math.random() - 0.5) * 0.9,
+    vy: 0.65 + Math.random() * 0.55,
+    vz: -dirZ * (1.2 + Math.random() * 1.2) + (Math.random() - 0.5) * 0.9,
+    life: 0.15,
+    shrink: true,
+  });
 }
 
 function addKillToast(text, team, isPlayerEvent = false) {
@@ -1485,18 +1507,21 @@ function update(dt) {
       }
     }
 
-    // Tiny ink splash trails behind footsteps when running through paint!
-    if (inkUnder !== 0 && Math.hypot(mx, mz) > 0.25 && p.grounded && Math.random() < 0.18) {
-      spawnSplash(p.x - mx * 0.35, p.y + 0.12, p.z - mz * 0.35, TEAM_COLORS[inkUnder].hex, 1);
-    }
-    // Paint subtle trail ONLY on neutral ink
-    if (inkUnder === 0 && Math.hypot(mx, mz) > 0.2 && p.grounded && Math.random() < 0.14) {
-      arena.splatInk(p.x, p.z, 0.75, p.team);
+    // Tiny, low, fast-fading liquid splash streaks ONLY when running through painted ink!
+    if (inkUnder !== 0 && Math.hypot(mx, mz) > 0.25 && p.grounded && Math.random() < 0.24) {
+      spawnFootSplash(p.x - mx * 0.32, p.y + 0.05, p.z - mz * 0.32, TEAM_COLORS[inkUnder].hex, mx, mz);
     }
 
-    // Update 3D Mesh, Run Cycle Animation, Strafe Lean, Gun Recoil & Live Ink Tank
+    // Update 3D Mesh, Weighty Run Cycle, Turn-Banking Lean, Gun Recoil & Live Ink Tank
     p.group.position.set(p.x, p.y, p.z);
-    p.group.rotation.y = Math.atan2(p.aimX, p.aimZ);
+    const curAimYaw = Math.atan2(p.aimX, p.aimZ);
+    let dAimYaw = curAimYaw - p.prevAimYaw;
+    if (dAimYaw > Math.PI) dAimYaw -= Math.PI * 2;
+    if (dAimYaw < -Math.PI) dAimYaw += Math.PI * 2;
+    p.prevAimYaw = curAimYaw;
+    const turnRate = dt > 0.001 ? dAimYaw / dt : 0;
+
+    p.group.rotation.y = curAimYaw;
     const isSwimVis = p.swimming && inkUnder === p.team;
     if (p.isHuman && isSwimVis !== prevHumanSwim) {
       prevHumanSwim = isSwimVis;
@@ -1506,23 +1531,28 @@ function update(dt) {
     p.swimBlob.visible = isSwimVis;
 
     const moveMag = Math.hypot(mx, mz);
-    // Strafe lean: tilt body slightly toward lateral movement direction
+    // Strafe + turning lean for grounded weight
     const rightX = -p.aimZ;
     const rightZ = p.aimX;
     const strafeAmt = mx * rightX + mz * rightZ;
-    p.bodyPivot.rotation.z += (-strafeAmt * 0.16 - p.bodyPivot.rotation.z) * Math.min(1, dt * 12);
+    const targetLean = Math.max(-0.26, Math.min(0.26, -strafeAmt * 0.18 + turnRate * 0.045));
+    p.bodyPivot.rotation.z += (targetLean - p.bodyPivot.rotation.z) * Math.min(1, dt * 12);
 
     if (moveMag > 0.1 && p.grounded) {
-      p.walkPhase += dt * (speed * 1.45);
+      p.walkPhase += dt * (speed * 1.55);
       const swing = Math.sin(p.walkPhase);
-      p.leftFoot.position.z = 0.04 + swing * 0.24;
-      p.rightFoot.position.z = 0.04 - swing * 0.24;
-      p.bodyPivot.position.y = Math.abs(Math.cos(p.walkPhase)) * 0.09;
-      p.bodyPivot.rotation.x = 0.1 - p.gunRecoil * 0.32;
+      p.leftFoot.position.z = 0.04 + swing * 0.36;
+      p.leftFoot.position.y = Math.max(0, swing) * 0.14;
+      p.rightFoot.position.z = 0.04 - swing * 0.36;
+      p.rightFoot.position.y = Math.max(0, -swing) * 0.14;
+      p.bodyPivot.position.y = Math.abs(Math.cos(p.walkPhase)) * 0.16;
+      p.bodyPivot.rotation.x = 0.16 - p.gunRecoil * 0.32;
     } else {
-      p.leftFoot.position.z *= 0.85;
-      p.rightFoot.position.z *= 0.85;
-      p.bodyPivot.position.y *= 0.85;
+      p.leftFoot.position.z *= 0.82;
+      p.leftFoot.position.y *= 0.82;
+      p.rightFoot.position.z *= 0.82;
+      p.rightFoot.position.y *= 0.82;
+      p.bodyPivot.position.y *= 0.82;
       p.bodyPivot.rotation.x = -p.gunRecoil * 0.32;
     }
 
@@ -1661,7 +1691,7 @@ function update(dt) {
     }
   }
 
-  // Update Splash Particles
+  // Update Splash Particles (fast shrink/fade for footstep streaks)
   for (let i = splashParticles.length - 1; i >= 0; i--) {
     const sp = splashParticles[i];
     sp.life -= dt;
@@ -1669,6 +1699,7 @@ function update(dt) {
     sp.mesh.position.x += sp.vx * dt;
     sp.mesh.position.y += sp.vy * dt;
     sp.mesh.position.z += sp.vz * dt;
+    if (sp.shrink) sp.mesh.scale.multiplyScalar(0.84);
     if (sp.life <= 0) {
       scene.remove(sp.mesh);
       splashParticles.splice(i, 1);
@@ -1696,9 +1727,9 @@ function update(dt) {
   const rx = -Math.sin(camYaw);
   const rz = Math.cos(camYaw);
 
-  const camDist = 5.4 + swimCamBlend * 1.8;
-  const shoulderOffset = 0.85 * (1 - swimCamBlend * 0.35);
-  const camHeight = 2.35 + swimCamBlend * 0.7 - Math.sin(effPitch) * 1.8;
+  const camDist = 4.6 + swimCamBlend * 1.6;
+  const shoulderOffset = 1.25 * (1 - swimCamBlend * 0.35);
+  const camHeight = 2.15 + swimCamBlend * 0.65 - Math.sin(effPitch) * 1.6;
 
   let targetCamX = Math.max(-ARENA_HALF_X - 3.5, Math.min(ARENA_HALF_X + 3.5, humanPlayer.x - fx * camDist + rx * shoulderOffset));
   let targetCamZ = Math.max(-ARENA_HALF_Z - 3.5, Math.min(ARENA_HALF_Z + 3.5, humanPlayer.z - fz * camDist + rz * shoulderOffset));
@@ -1720,9 +1751,9 @@ function update(dt) {
   camera.position.z += (targetCamZ - camera.position.z) * Math.min(1, dt * 24);
   arena.setCameraPos(camera.position.x, camera.position.y, camera.position.z);
 
-  const lookX = humanPlayer.x + fx * 12 + rx * 0.4;
-  const lookY = humanPlayer.y + 1.15 + Math.sin(effPitch) * 8.5;
-  const lookZ = humanPlayer.z + fz * 12 + rz * 0.4;
+  const lookX = humanPlayer.x + fx * 12 + rx * 0.55;
+  const lookY = humanPlayer.y + 1.2 + Math.sin(effPitch) * 8.0;
+  const lookZ = humanPlayer.z + fz * 12 + rz * 0.55;
   camera.lookAt(lookX, lookY, lookZ);
   camera.updateMatrixWorld();
 

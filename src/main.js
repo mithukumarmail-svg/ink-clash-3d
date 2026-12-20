@@ -60,7 +60,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xbae6fd);
 scene.fog = new THREE.Fog(0xbae6fd, 115, 290);
 
-const BASE_FOV = 35;
+const BASE_FOV = 37;
 const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 420);
 
 // Global Bounce + Golden Sun + Cool Sky Rim Lighting (3-point outdoor setup!)
@@ -405,6 +405,28 @@ const DIFFICULTY_PRESETS = {
 
 const MAX_HP = 100;
 
+const FLANK_ROUTES = {
+  left: [
+    { x: -34, z: -21 },
+    { x: 0, z: -22 },
+    { x: 34, z: -21 },
+  ],
+  center: [
+    { x: -30, z: 0 },
+    { x: 0, z: 0 },
+    { x: 30, z: 0 },
+  ],
+  right: [
+    { x: -34, z: 21 },
+    { x: 0, z: 22 },
+    { x: 34, z: 21 },
+  ],
+};
+const ROUTE_NAMES = ['left', 'center', 'right'];
+function pickRandomRoute() {
+  return ROUTE_NAMES[Math.floor(Math.random() * ROUTE_NAMES.length)];
+}
+
 function spawnCharacter(team, isHuman, weaponId, index) {
   const spawnX = isHuman ? -52.5 : (team === 1 ? -53.0 : 53.0);
   const spawnZ = isHuman ? 0 : (index - 1.5) * 4.5;
@@ -441,6 +463,11 @@ function spawnCharacter(team, isHuman, weaponId, index) {
     lastHurtTimer: 1.0,
     hitFlashTimer: 0,
     botIndex: index,
+    aiRole: isHuman ? 'human' : (team === 1 ? (index === 1 ? 'defender' : 'runner') : (index === 0 ? 'defender' : (index <= 2 ? 'runner' : 'fighter'))),
+    routeName: pickRandomRoute(),
+    routeStep: 0,
+    portalCooldown: 0,
+    teleportPopTimer: 0,
     gunRecoil: 0,
     walkPhase: Math.random() * 6,
     swimming: false,
@@ -514,6 +541,8 @@ function startMatch() {
   }
   hitmarkerTimer = 0;
   dmgVignetteTimer = 0;
+  clearPortals();
+  portalSpawnTimer = 18 + Math.random() * 6;
   lockedEnemy = null;
   camYaw = 0;
   camPitch = -0.1;
@@ -975,16 +1004,26 @@ function updateBotAI(bot, dt) {
   const teamCarries = enemyCore.state === 'carried' && enemyCore.carrier && enemyCore.carrier.team === bot.team;
   const enemyCarriesOurs = ownCore.state === 'carried' && ownCore.carrier && ownCore.carrier.team !== bot.team;
 
+  const enemyCoreUnprotected = enemyCore.state === 'dropped' || (
+    enemyCore.state === 'home' &&
+    !players.some((pl) => pl.team === enemyTeam && pl.respawnTimer <= 0 && Math.hypot(pl.x - enemyCore.x, pl.z - enemyCore.z) < 14)
+  );
+  const highHp = bot.hp >= bot.maxHp * 0.78;
+
   let isGrabber = false;
   if (enemyCore.state !== 'carried') {
-    let bestGrabDist = Infinity;
-    let bestBot = null;
-    for (const p of players) {
-      if (p.team !== bot.team || p.isHuman || p.respawnTimer > 0 || p.pickupLockTimer > 0) continue;
-      const d = Math.hypot(p.x - enemyCore.x, p.z - enemyCore.z);
-      if (d < bestGrabDist) { bestGrabDist = d; bestBot = p; }
+    if (bot.aiRole === 'runner' || highHp || enemyCoreUnprotected) {
+      isGrabber = true;
+    } else {
+      let bestGrabDist = Infinity;
+      let bestBot = null;
+      for (const p of players) {
+        if (p.team !== bot.team || p.isHuman || p.respawnTimer > 0 || p.pickupLockTimer > 0) continue;
+        const d = Math.hypot(p.x - enemyCore.x, p.z - enemyCore.z);
+        if (d < bestGrabDist) { bestGrabDist = d; bestBot = p; }
+      }
+      isGrabber = bestBot === bot;
     }
-    isGrabber = bestBot === bot;
   }
 
   // 1. Find best enemy (prioritize enemy carrying our Core!)
@@ -1020,20 +1059,43 @@ function updateBotAI(bot, dt) {
   const lowHp = bot.hp < bot.maxHp * 0.44;
   bot.swimming = !isCarrier && (lowHp || bot.ink < 22) && standingInk === bot.team;
 
-  // 2. Role-based Navigation (Carrier -> Home, Grabber -> Enemy Core, Escort -> ahead of Carrier, Defender -> Own Core/Base)
+  // 2. Role-based Navigation + 3-Route Flank Waypoints
+  const routePts = FLANK_ROUTES[bot.routeName] || FLANK_ROUTES.center;
+  const corneredOrAttacked = bestDist < 10 || bot.lastHurtTimer < 1.5;
+
   if (isCarrier) {
+    // Immediate escape override: return to own base along safest/shortest path
     bot.botTargetX = ownBaseX;
     bot.botTargetZ = 0;
-  } else if (isGrabber) {
-    bot.botTargetX = enemyCore.x;
-    bot.botTargetZ = enemyCore.z;
+  } else if (bot.aiRole === 'defender' && (enemyCarriesOurs || ownCore.state === 'dropped')) {
+    bot.botTargetX = ownCore.state === 'dropped' ? ownCore.x : ownBaseX + (bot.team === 1 ? 8 : -8);
+    bot.botTargetZ = ownCore.state === 'dropped' ? ownCore.z : 0;
+  } else if (bot.aiRole === 'defender' && !enemyCoreUnprotected) {
+    // Patrol near own base or contest mid-arena
+    if (targetEnemy && bestDist < 24) {
+      bot.botTargetX = targetEnemy.x;
+      bot.botTargetZ = targetEnemy.z;
+    } else {
+      bot.botTargetX = ownBaseX + (bot.team === 1 ? 14 : -14);
+      bot.botTargetZ = Math.sin(envTime * 0.6 + bot.botIndex) * 14;
+    }
+  } else if (isGrabber && (!corneredOrAttacked || bot.aiRole === 'runner')) {
+    if (bot.routeStep < routePts.length && Math.hypot(enemyCore.x - bot.x, enemyCore.z - bot.z) > 22) {
+      const wpIdx = bot.team === 1 ? bot.routeStep : (routePts.length - 1 - bot.routeStep);
+      const wp = routePts[wpIdx];
+      bot.botTargetX = wp.x;
+      bot.botTargetZ = wp.z;
+      if (Math.hypot(wp.x - bot.x, wp.z - bot.z) < 6.5) {
+        bot.routeStep += 1;
+      }
+    } else {
+      bot.botTargetX = enemyCore.x;
+      bot.botTargetZ = enemyCore.z;
+    }
   } else if (teamCarries && enemyCore.carrier && bot.botIndex % 2 === 1) {
     const dirToBase = ownBaseX > enemyCore.carrier.x ? 1 : -1;
     bot.botTargetX = enemyCore.carrier.x + dirToBase * 4.5;
     bot.botTargetZ = enemyCore.carrier.z + (bot.botIndex === 1 ? -2.4 : 2.4);
-  } else if (bot.botIndex === 0 && (enemyCarriesOurs || ownCore.state === 'dropped')) {
-    bot.botTargetX = ownCore.state === 'dropped' ? ownCore.x : ownBaseX + (bot.team === 1 ? 6.5 : -6.5);
-    bot.botTargetZ = ownCore.state === 'dropped' ? ownCore.z : 0;
   } else if (lowHp && targetEnemy) {
     let bestCoverX = bot.spawnX;
     let bestCoverZ = bot.spawnZ;
@@ -1123,7 +1185,8 @@ function updateBotAI(bot, dt) {
     targetEnemy.x, targetEnemy.y + 1.0, targetEnemy.z
   );
 
-  if (targetEnemy && hasLOS && !bot.swimming) {
+  const canFight = !isCarrier || bestDist < 9;
+  if (targetEnemy && hasLOS && !bot.swimming && canFight) {
     const ex = targetEnemy.x - bot.x;
     const ez = targetEnemy.z - bot.z;
     const el = Math.hypot(ex, ez) || 1;
@@ -1134,7 +1197,7 @@ function updateBotAI(bot, dt) {
   } else if (!bot.swimming) {
     bot.aimX = moveDx;
     bot.aimZ = moveDz;
-    if (bot.fireCooldown <= 0 && Math.random() < 0.45) fireWeapon(bot);
+    if (!isCarrier && bot.fireCooldown <= 0 && Math.random() < 0.45) fireWeapon(bot);
   }
 
   if (bot.special >= 100 && targetEnemy && hasLOS) triggerSpecial(bot);
@@ -1318,7 +1381,8 @@ function update(dt) {
       }
     }
     if (countdownTimer <= 0) {
-      countdownOverlayEl.classList.add('hidden');
+      clearPortals();
+  countdownOverlayEl.classList.add('hidden');
     }
     arena.setCameraPos(camera.position.x, camera.position.y, camera.position.z);
     updateFastHUD();
@@ -1374,6 +1438,8 @@ function update(dt) {
         p.hp = p.maxHp;
         p.ink = 100;
         p.spawnShieldTimer = 1.6;
+        p.routeName = pickRandomRoute();
+        p.routeStep = 0;
         p.group.visible = true;
         if (p.isHuman) {
           respawnBanner.classList.add('hidden');
@@ -1381,6 +1447,15 @@ function update(dt) {
         }
       }
       continue;
+    }
+
+    if (p.portalCooldown > 0) p.portalCooldown = Math.max(0, p.portalCooldown - dt);
+    if (p.teleportPopTimer > 0) {
+      p.teleportPopTimer = Math.max(0, p.teleportPopTimer - dt);
+      const s = 1.0 - 0.45 * (p.teleportPopTimer / 0.45);
+      p.group.scale.setScalar(s);
+    } else {
+      p.group.scale.setScalar(1);
     }
 
     if (p.hitFlashTimer > 0) {
@@ -1619,8 +1694,9 @@ function update(dt) {
     }
   }
 
-  // Update Both Team Cores (Pink Base & Green Base)
+  // Update Both Team Cores (Pink Base & Green Base) & Random Portals
   updateTeamCores(dt);
+  updatePortals(dt);
 
   // Update Liquid Paint Projectiles with Swept Wall/Obstacle Blocking FIRST!
   for (let i = projectiles.length - 1; i >= 0; i--) {
@@ -1782,9 +1858,9 @@ function update(dt) {
   const rx = -Math.sin(activeYaw);
   const rz = Math.cos(activeYaw);
 
-  const camDist = 5.5 + swimCamBlend * 2.0;
+  const camDist = 7.5 + swimCamBlend * 2.0;
   const shoulderOffset = 1.25 * (1 - swimCamBlend * 0.35);
-  const camHeight = 2.75 + swimCamBlend * 0.65 - Math.sin(effPitch) * 1.6;
+  const camHeight = 4.75 + swimCamBlend * 0.65 - Math.sin(effPitch) * 1.6;
 
   let targetCamX = Math.max(-ARENA_HALF_X - 3.5, Math.min(ARENA_HALF_X + 3.5, camTarget.x - fx * camDist + rx * shoulderOffset));
   let targetCamZ = Math.max(-ARENA_HALF_Z - 3.5, Math.min(ARENA_HALF_Z + 3.5, camTarget.z - fz * camDist + rz * shoulderOffset));
@@ -2030,6 +2106,174 @@ function getCombinedTeamScores() {
   };
 }
 
+let portals = [];
+let portalSpawnTimer = 20;
+
+const PORTAL_LANDING_POINTS = [
+  { x: -46, z: -22 },
+  { x: -46, z: 22 },
+  { x: -24, z: -22 },
+  { x: -24, z: 22 },
+  { x: 0, z: -23 },
+  { x: 0, z: 23 },
+  { x: 24, z: -22 },
+  { x: 24, z: 22 },
+  { x: 46, z: -22 },
+  { x: 46, z: 22 },
+];
+
+function isSafePortalSpot(x, z) {
+  for (const ob of arena.obstacles) {
+    if (x >= ob.minX - 1.3 && x <= ob.maxX + 1.3 && z >= ob.minZ - 1.3 && z <= ob.maxZ + 1.3) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function clearPortals() {
+  for (const pt of portals) {
+    if (pt.group) scene.remove(pt.group);
+  }
+  portals = [];
+}
+
+function spawnLandingRing(x, z) {
+  const grp = new THREE.Group();
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.8, 1.3, 28),
+    new THREE.MeshBasicMaterial({ color: 0x22d3ee, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  grp.add(ring);
+  const y = arena.getFloorHeightAt(x, z) + 0.09;
+  grp.position.set(x, y, z);
+  scene.add(grp);
+  portals.push({ type: 'landing', group: grp, ring, timer: 0.5 });
+}
+
+function spawnRandomPortal() {
+  const candidates = players.filter((p) => p.respawnTimer <= 0 && p.portalCooldown <= 0 && !getCarriedCore(p));
+  if (candidates.length === 0) return;
+  const target = candidates[Math.floor(Math.random() * candidates.length)];
+  const floorY = arena.getFloorHeightAt(target.x, target.z) + 0.08;
+
+  const grp = new THREE.Group();
+  const outerRing = new THREE.Mesh(
+    new THREE.RingGeometry(1.1, 1.45, 32),
+    new THREE.MeshBasicMaterial({ color: 0x06b6d4, side: THREE.DoubleSide, transparent: true, opacity: 0.92, depthWrite: false })
+  );
+  outerRing.rotation.x = -Math.PI / 2;
+  const innerRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.2, 1.05, 32),
+    new THREE.MeshBasicMaterial({ color: 0xa855f7, side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false })
+  );
+  innerRing.rotation.x = -Math.PI / 2;
+  innerRing.scale.setScalar(0.15);
+  grp.add(outerRing);
+  grp.add(innerRing);
+  grp.position.set(target.x, floorY, target.z);
+  scene.add(grp);
+
+  if (target.isHuman || Math.hypot(target.x - humanPlayer.x, target.z - humanPlayer.z) < 28) {
+    sound.portalCharge();
+  }
+  portals.push({
+    type: 'warp',
+    state: 'warning', // 'warning' | 'active'
+    target,
+    x: target.x,
+    y: floorY,
+    z: target.z,
+    warningTimer: 1.5,
+    activeTimer: 3.5,
+    group: grp,
+    outerRing,
+    innerRing,
+  });
+}
+
+function updatePortals(dt) {
+  portalSpawnTimer -= dt;
+  if (portalSpawnTimer <= 0) {
+    portalSpawnTimer = 20 + Math.random() * 10; // 2-3 portals per minute
+    spawnRandomPortal();
+  }
+
+  for (let i = portals.length - 1; i >= 0; i--) {
+    const pt = portals[i];
+    if (pt.type === 'landing') {
+      pt.timer -= dt;
+      pt.ring.material.opacity = Math.max(0, pt.timer / 0.5);
+      pt.group.scale.setScalar(1.0 + (0.5 - pt.timer) * 0.9);
+      if (pt.timer <= 0) {
+        scene.remove(pt.group);
+        portals.splice(i, 1);
+      }
+      continue;
+    }
+
+    pt.group.rotation.y += dt * (pt.state === 'warning' ? 3.5 : 7.0);
+    if (pt.state === 'warning') {
+      pt.warningTimer -= dt;
+      const prog = Math.min(1, 1 - pt.warningTimer / 1.5);
+      pt.innerRing.scale.setScalar(0.15 + prog * 0.85);
+      if (pt.warningTimer <= 0) {
+        const tgt = pt.target;
+        const stillInside = tgt && tgt.respawnTimer <= 0 && Math.hypot(tgt.x - pt.x, tgt.z - pt.z) <= 1.85;
+        if (!stillInside) {
+          // Dodged! Cancel teleportation cleanly
+          scene.remove(pt.group);
+          portals.splice(i, 1);
+          continue;
+        }
+        // Core Carrier Safety Rule: force-drop Core at original spot if picked up mid-warning
+        const carried = getCarriedCore(tgt);
+        if (carried) {
+          carried.state = 'dropped';
+          carried.carrier = null;
+          carried.x = pt.x;
+          carried.y = pt.y + 1.0;
+          carried.z = pt.z;
+          carried.vx = 0;
+          carried.vy = 4.0;
+          carried.vz = 0;
+          carried.pickupGrace = 0.45;
+          carried.returnTimer = 10.0;
+          sound.coreDrop();
+        }
+        // Departure VFX + Safe Landing Point
+        spawnSplash(pt.x, pt.y + 0.9, pt.z, 0x22d3ee, 10);
+        const safeOpts = PORTAL_LANDING_POINTS.filter((lp) => Math.hypot(lp.x - pt.x, lp.z - pt.z) > 18 && isSafePortalSpot(lp.x, lp.z));
+        const dest = safeOpts.length > 0 ? safeOpts[Math.floor(Math.random() * safeOpts.length)] : PORTAL_LANDING_POINTS[0];
+        tgt.x = dest.x;
+        tgt.z = dest.z;
+        tgt.y = arena.getFloorHeightAt(dest.x, dest.z) + 0.85;
+        tgt.vy = 4.5;
+        tgt.teleportPopTimer = 0.45;
+        tgt.portalCooldown = 15 + Math.random() * 5; // 15-20s cooldown
+        spawnLandingRing(dest.x, dest.z);
+        if (tgt.isHuman) {
+          vibrate([25, 15, 35]);
+        }
+        sound.portalWarp();
+
+        // Transform ring into glowing active vortex for 3.5 seconds
+        pt.state = 'active';
+        pt.outerRing.material.color.setHex(0xc084fc);
+        pt.innerRing.material.opacity = 0.82;
+      }
+    } else if (pt.state === 'active') {
+      pt.activeTimer -= dt;
+      pt.innerRing.scale.setScalar(0.85 + Math.sin(envTime * 14) * 0.15);
+      if (pt.activeTimer <= 0) {
+        scene.remove(pt.group);
+        portals.splice(i, 1);
+      }
+    }
+  }
+}
+
 function updateHUD() {
   updateFastHUD();
   const sc = getCombinedTeamScores();
@@ -2069,6 +2313,7 @@ function endMatch() {
   const rewardEl = document.getElementById('end-reward');
   if (rewardEl) rewardEl.textContent = `+${rewardCoins} 🪙`;
 
+  clearPortals();
   countdownOverlayEl.classList.add('hidden');
   dmgDirWrapEl.classList.add('hidden');
 
@@ -2474,6 +2719,7 @@ function returnToMenu() {
   damageFlashEl.classList.add('hidden');
   lowHpSplatsEl.classList.add('hidden');
   respawnBanner.classList.add('hidden');
+  clearPortals();
   countdownOverlayEl.classList.add('hidden');
   dmgDirWrapEl.classList.add('hidden');
   aimReticle.visible = false;

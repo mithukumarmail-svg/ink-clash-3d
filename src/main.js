@@ -247,42 +247,78 @@ function createTeamCore(team, homeX) {
   const grp = new THREE.Group();
 
   const orb = new THREE.Mesh(
-    new THREE.SphereGeometry(0.72, 16, 16),
+    new THREE.SphereGeometry(0.95, 18, 18),
     new THREE.MeshStandardMaterial({
       color: colorHex,
       emissive: colorHex,
-      emissiveIntensity: 0.95,
-      roughness: 0.15,
+      emissiveIntensity: 1.45,
+      roughness: 0.12,
       metalness: 0.1,
     })
   );
   grp.add(orb);
 
-  const ring = new THREE.Mesh(
-    new THREE.TorusGeometry(1.05, 0.09, 8, 24),
-    new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
-  );
-  ring.rotation.x = Math.PI / 2;
-  grp.add(ring);
-
-  // Tall 26m vertical light beam so Core is visible from anywhere in the arena!
-  const beam = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.35, 0.85, 26, 12, 1, true),
+  const halo = new THREE.Mesh(
+    new THREE.SphereGeometry(1.38, 16, 16),
     new THREE.MeshBasicMaterial({
       color: colorHex,
       transparent: true,
       opacity: 0.34,
+      depthWrite: false,
+    })
+  );
+  grp.add(halo);
+
+  const coreLight = new THREE.PointLight(colorHex, 2.5, 16, 1.6);
+  coreLight.position.set(0, 0.5, 0);
+  grp.add(coreLight);
+
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(1.25, 0.11, 8, 24),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.95 })
+  );
+  ring.rotation.x = Math.PI / 2;
+  grp.add(ring);
+
+  // Tall 42m vertical light beam + bright inner core beam so Core is visible from anywhere in the arena!
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.65, 1.45, 42, 16, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0.6,
       side: THREE.DoubleSide,
       depthWrite: false,
     })
   );
-  beam.position.y = 13;
+  beam.position.y = 21;
   grp.add(beam);
 
-  const beacon = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.65, 0),
-    new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 1.0 })
+  const innerBeam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.2, 0.45, 42, 12, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.45,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
   );
+  innerBeam.position.y = 21;
+  grp.add(innerBeam);
+
+  const beacon = new THREE.Group();
+  const beaconCrystal = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.9, 0),
+    new THREE.MeshStandardMaterial({ color: colorHex, emissive: colorHex, emissiveIntensity: 1.4 })
+  );
+  const beaconBeam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.25, 0.65, 16, 12, 1, true),
+    new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.52, side: THREE.DoubleSide, depthWrite: false })
+  );
+  beaconBeam.position.y = 8;
+  beacon.add(beaconCrystal);
+  beacon.add(beaconBeam);
   beacon.visible = false;
 
   const dropRing = new THREE.Mesh(
@@ -398,9 +434,9 @@ document.querySelectorAll('.diff-card').forEach((card) => {
 });
 
 const DIFFICULTY_PRESETS = {
-  easy: { botSpeed: 5.4, fireMult: 2.35, spread: 0.25, bombProb: 0.06, dodgeChance: 0.08, botHp: 65 },
-  normal: { botSpeed: 6.2, fireMult: 1.85, spread: 0.18, bombProb: 0.11, dodgeChance: 0.16, botHp: 75 },
-  hard: { botSpeed: 7.2, fireMult: 1.4, spread: 0.13, bombProb: 0.18, dodgeChance: 0.28, botHp: 90 },
+  easy: { botSpeed: 6.8, fireMult: 1.55, spread: 0.16, bombProb: 0.10, dodgeChance: 0.18, botHp: 75 },
+  normal: { botSpeed: 8.2, fireMult: 1.25, spread: 0.10, bombProb: 0.16, dodgeChance: 0.30, botHp: 85 },
+  hard: { botSpeed: 9.4, fireMult: 1.05, spread: 0.06, bombProb: 0.24, dodgeChance: 0.45, botHp: 100 },
 };
 
 const MAX_HP = 100;
@@ -545,7 +581,7 @@ function startMatch() {
   hitmarkerTimer = 0;
   dmgVignetteTimer = 0;
   clearPortals();
-  portalSpawnTimer = 18 + Math.random() * 6;
+  portalSpawnTimer = 8 + Math.random() * 4;
   lockedEnemy = null;
   camYaw = 0;
   camPitch = -0.1;
@@ -1059,12 +1095,14 @@ function updateBotAI(bot, dt) {
   }
 
   const standingInk = arena.getInkAt(bot.x, bot.z);
-  const lowHp = bot.hp < bot.maxHp * 0.44;
-  bot.swimming = !isCarrier && (lowHp || bot.ink < 22) && standingInk === bot.team;
+  const lowHp = bot.hp < bot.maxHp * 0.42;
+  const distToEnemyCore = Math.hypot(enemyCore.x - bot.x, enemyCore.z - bot.z);
+  // Bots swim on their own ink when injured, low ink, or rotating out of combat to move fast like humans!
+  bot.swimming = !isCarrier && standingInk === bot.team && (lowHp || bot.ink < 25 || (!targetEnemy || bestDist > 22));
 
   // 2. Role-based Navigation + 3-Route Flank Waypoints
   const routePts = FLANK_ROUTES[bot.routeName] || FLANK_ROUTES.center;
-  const corneredOrAttacked = bestDist < 10 || bot.lastHurtTimer < 1.5;
+  const corneredOrAttacked = bestDist < 12 || bot.lastHurtTimer < 1.8;
 
   if (isCarrier) {
     // Immediate escape override: return to own base along safest/shortest path
@@ -1074,16 +1112,15 @@ function updateBotAI(bot, dt) {
     bot.botTargetX = ownCore.state === 'dropped' ? ownCore.x : ownBaseX + (bot.team === 1 ? 8 : -8);
     bot.botTargetZ = ownCore.state === 'dropped' ? ownCore.z : 0;
   } else if (bot.aiRole === 'defender' && !enemyCoreUnprotected) {
-    // Patrol near own base or contest mid-arena
-    if (targetEnemy && bestDist < 24) {
+    if (targetEnemy && bestDist < 28) {
       bot.botTargetX = targetEnemy.x;
       bot.botTargetZ = targetEnemy.z;
     } else {
       bot.botTargetX = ownBaseX + (bot.team === 1 ? 14 : -14);
       bot.botTargetZ = Math.sin(envTime * 0.6 + bot.botIndex) * 14;
     }
-  } else if (isGrabber && (!corneredOrAttacked || bot.aiRole === 'runner')) {
-    if (bot.routeStep < routePts.length && Math.hypot(enemyCore.x - bot.x, enemyCore.z - bot.z) > 22) {
+  } else if (isGrabber && (!corneredOrAttacked || distToEnemyCore < 28)) {
+    if (bot.routeStep < routePts.length && distToEnemyCore > 28) {
       const wpIdx = bot.team === 1 ? bot.routeStep : (routePts.length - 1 - bot.routeStep);
       const wp = routePts[wpIdx];
       bot.botTargetX = wp.x;
@@ -1225,19 +1262,19 @@ function updateBotAI(bot, dt) {
     targetEnemy.x, targetEnemy.y + 1.0, targetEnemy.z
   );
 
-  const canFight = !isCarrier || bestDist < 9;
+  const canFight = !isCarrier || bestDist < 14;
   if (targetEnemy && hasLOS && !bot.swimming && canFight) {
     const ex = targetEnemy.x - bot.x;
     const ez = targetEnemy.z - bot.z;
     const el = Math.hypot(ex, ez) || 1;
     bot.aimX = ex / el;
     bot.aimZ = ez / el;
-    if (bestDist < 26 && bot.fireCooldown <= 0) fireWeapon(bot);
-    if (bestDist < 14 && bot.bombCooldown <= 0 && Math.random() < waveCfg.bombProb) throwBomb(bot);
+    if (bestDist < 30 && bot.fireCooldown <= 0) fireWeapon(bot);
+    if (bestDist < 18 && bot.bombCooldown <= 0 && Math.random() < waveCfg.bombProb) throwBomb(bot);
   } else if (!bot.swimming) {
     bot.aimX = moveDx;
     bot.aimZ = moveDz;
-    if (!isCarrier && bot.fireCooldown <= 0 && Math.random() < 0.45) fireWeapon(bot);
+    if (!isCarrier && bot.fireCooldown <= 0 && Math.random() < 0.55) fireWeapon(bot);
   }
 
   if (bot.special >= 100 && targetEnemy && hasLOS) triggerSpecial(bot);
@@ -1572,20 +1609,20 @@ function update(dt) {
     const isCarryingCore = Boolean(getCarriedCore(p));
     if (isCarryingCore) p.swimming = false;
 
-    let speed = p.isHuman ? 9.2 : (p.team === 2 ? waveCfg.botSpeed : 7.4);
+    let speed = p.isHuman ? 10.4 : (p.team === 2 ? waveCfg.botSpeed : 8.4);
     let takingInkDamage = false;
     if (isCarryingCore) {
       if (inkUnder === p.team) speed *= 1.0;
-      else if (inkUnder === 0) speed *= 0.8;
+      else if (inkUnder === 0) speed *= 0.84;
       else {
-        speed *= 0.4;
+        speed *= 0.45;
         takingInkDamage = true;
         p.hp -= 10 * dt;
       }
       p.ink = Math.min(100, p.ink + 8 * dt);
     } else if (p.swimming && inkUnder === p.team) {
-      // Balanced Swim: 13.2 speed & +9 HP/s heal only after 0.6s out of combat!
-      speed = p.isHuman ? 13.2 : 10.2;
+      // Balanced Swim: 14.5 speed & +9 HP/s heal only after 0.6s out of combat!
+      speed = p.isHuman ? 14.5 : 11.6;
       p.ink = Math.min(100, p.ink + 42 * dt);
       if (p.lastHurtTimer > 0.6) {
         p.hp = Math.min(p.maxHp, p.hp + 9 * dt);
@@ -2203,27 +2240,45 @@ function spawnLandingRing(x, z) {
 function spawnRandomPortal() {
   const candidates = players.filter((p) => p.respawnTimer <= 0 && p.portalCooldown <= 0 && !getCarriedCore(p));
   if (candidates.length === 0) return;
-  const target = candidates[Math.floor(Math.random() * candidates.length)];
+  let target = null;
+  if (humanPlayer && candidates.includes(humanPlayer) && Math.random() < 0.5) {
+    target = humanPlayer;
+  } else {
+    const nearHuman = humanPlayer
+      ? candidates.filter((p) => Math.hypot(p.x - humanPlayer.x, p.z - humanPlayer.z) < 30)
+      : [];
+    const pool = nearHuman.length > 0 ? nearHuman : candidates;
+    target = pool[Math.floor(Math.random() * pool.length)];
+  }
   const floorY = arena.getFloorHeightAt(target.x, target.z) + 0.08;
 
   const grp = new THREE.Group();
   const outerRing = new THREE.Mesh(
-    new THREE.RingGeometry(1.1, 1.45, 32),
-    new THREE.MeshBasicMaterial({ color: 0x06b6d4, side: THREE.DoubleSide, transparent: true, opacity: 0.92, depthWrite: false })
+    new THREE.RingGeometry(1.1, 1.5, 32),
+    new THREE.MeshBasicMaterial({ color: 0x06b6d4, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false })
   );
   outerRing.rotation.x = -Math.PI / 2;
   const innerRing = new THREE.Mesh(
     new THREE.RingGeometry(0.2, 1.05, 32),
-    new THREE.MeshBasicMaterial({ color: 0xa855f7, side: THREE.DoubleSide, transparent: true, opacity: 0.55, depthWrite: false })
+    new THREE.MeshBasicMaterial({ color: 0xa855f7, side: THREE.DoubleSide, transparent: true, opacity: 0.65, depthWrite: false })
   );
   innerRing.rotation.x = -Math.PI / 2;
   innerRing.scale.setScalar(0.15);
+  const vortexCol = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.95, 1.3, 4.5, 16, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.34, side: THREE.DoubleSide, depthWrite: false })
+  );
+  vortexCol.position.y = 2.25;
   grp.add(outerRing);
   grp.add(innerRing);
+  grp.add(vortexCol);
   grp.position.set(target.x, floorY, target.z);
   scene.add(grp);
 
-  if (target.isHuman || Math.hypot(target.x - humanPlayer.x, target.z - humanPlayer.z) < 28) {
+  if (target.isHuman) {
+    showCoreBanner('🌀 PORTAL OPENING! Move out to dodge!', 1.5);
+  }
+  if (target.isHuman || Math.hypot(target.x - humanPlayer.x, target.z - humanPlayer.z) < 32) {
     sound.portalCharge();
   }
   portals.push({
@@ -2238,13 +2293,14 @@ function spawnRandomPortal() {
     group: grp,
     outerRing,
     innerRing,
+    vortexCol,
   });
 }
 
 function updatePortals(dt) {
   portalSpawnTimer -= dt;
   if (portalSpawnTimer <= 0) {
-    portalSpawnTimer = 20 + Math.random() * 10; // 2-3 portals per minute
+    portalSpawnTimer = 18 + Math.random() * 7; // 2-3 portals per minute
     spawnRandomPortal();
   }
 
@@ -2309,7 +2365,11 @@ function updatePortals(dt) {
         // Transform ring into glowing active vortex for 3.5 seconds
         pt.state = 'active';
         pt.outerRing.material.color.setHex(0xc084fc);
-        pt.innerRing.material.opacity = 0.82;
+        pt.innerRing.material.opacity = 0.85;
+        if (pt.vortexCol) {
+          pt.vortexCol.material.color.setHex(0xc084fc);
+          pt.vortexCol.material.opacity = 0.55;
+        }
       }
     } else if (pt.state === 'active') {
       pt.activeTimer -= dt;

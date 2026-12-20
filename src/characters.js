@@ -394,23 +394,6 @@ export function createStylizedCharacter(species, team, isHuman, isBoss = false) 
     group.add(ring);
   }
 
-  // Thick team outline (shows through walls & prevents blending into floor/containers!)
-  if (!isHuman) {
-    const outlineColor = team === 2 ? 0xff3b3b : 0xf472b6;
-    const outlineMat = new THREE.MeshBasicMaterial({
-      color: outlineColor,
-      side: THREE.BackSide,
-      depthTest: false,
-      depthWrite: false,
-      transparent: true,
-      opacity: team === 2 ? 0.85 : 0.45,
-    });
-    const outlineMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.58, 2.05, 12), outlineMat);
-    outlineMesh.position.y = 1.05;
-    outlineMesh.renderOrder = 1;
-    standing.add(outlineMesh);
-  }
-
   // Swim squid/blob form
   const swimBlob = new THREE.Mesh(
     new THREE.SphereGeometry(0.55, 14, 12),
@@ -420,7 +403,7 @@ export function createStylizedCharacter(species, team, isHuman, isBoss = false) 
   swimBlob.position.y = 0.25;
   swimBlob.visible = false;
 
-  // Compact, clean Health Pips above head + aim-only name tag (no oversized always-on labels!)
+  // Compact, clean Health Pips above head + red arrow above enemies + aim-only name tag
   const hpGroup = new THREE.Group();
   hpGroup.position.set(0, 2.48, 0);
   const hpBg = new THREE.Mesh(
@@ -429,11 +412,21 @@ export function createStylizedCharacter(species, team, isHuman, isBoss = false) 
   );
   const hpFill = new THREE.Mesh(
     new THREE.PlaneGeometry(0.8, 0.065),
-    new THREE.MeshBasicMaterial({ color: team === 2 ? 0x22d35a : color, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: team === 2 ? 0xef4444 : color, side: THREE.DoubleSide })
   );
   hpFill.position.z = 0.01;
   hpGroup.add(hpBg);
   hpGroup.add(hpFill);
+
+  if (!isHuman && team === 2) {
+    const enemyArrow = new THREE.Mesh(
+      new THREE.ConeGeometry(0.18, 0.32, 4),
+      new THREE.MeshBasicMaterial({ color: 0xef4444 })
+    );
+    enemyArrow.rotation.x = Math.PI;
+    enemyArrow.position.set(0, 0.3, 0);
+    hpGroup.add(enemyArrow);
+  }
 
   let nameTag = null;
   if (!isHuman) {

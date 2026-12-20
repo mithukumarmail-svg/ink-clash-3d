@@ -60,7 +60,7 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xbae6fd);
 scene.fog = new THREE.Fog(0xbae6fd, 115, 290);
 
-const BASE_FOV = 37;
+const BASE_FOV = 35;
 const camera = new THREE.PerspectiveCamera(BASE_FOV, window.innerWidth / window.innerHeight, 0.1, 420);
 
 // Global Bounce + Golden Sun + Cool Sky Rim Lighting (3-point outdoor setup!)
@@ -466,6 +466,9 @@ function spawnCharacter(team, isHuman, weaponId, index) {
     aiRole: isHuman ? 'human' : (team === 1 ? (index === 1 ? 'defender' : 'runner') : (index === 0 ? 'defender' : (index <= 2 ? 'runner' : 'fighter'))),
     routeName: pickRandomRoute(),
     routeStep: 0,
+    avoidSign: Math.random() < 0.5 ? 1 : -1,
+    avoidTimer: 0,
+    stuckTimer: 0,
     portalCooldown: 0,
     teleportPopTimer: 0,
     gunRecoil: 0,
@@ -1175,9 +1178,46 @@ function updateBotAI(bot, dt) {
   }
   moveDx += dodgeX;
   moveDz += dodgeZ;
-  const finalLen = Math.hypot(moveDx, moveDz) || 1;
+  let finalLen = Math.hypot(moveDx, moveDz) || 1;
   moveDx /= finalLen;
   moveDz /= finalLen;
+
+  // 4b. Multi-ray obstacle avoidance steering (so bots smoothly go around crates/walls without getting stuck!)
+  if (bot.avoidTimer > 0) bot.avoidTimer -= dt;
+  const feelerDist = 3.8;
+  const blockedAhead = arena.segmentHitsObstacle(
+    bot.x, bot.y + 0.65, bot.z,
+    bot.x + moveDx * feelerDist, bot.y + 0.65, bot.z + moveDz * feelerDist
+  );
+  if (blockedAhead || bot.avoidTimer > 0) {
+    const baseAng = Math.atan2(moveDz, moveDx);
+    const s = bot.avoidSign || 1;
+    const testAngles = [s * 0.78, -s * 0.78, s * 1.45, -s * 1.45, s * 2.2, -s * 2.2];
+    let foundClear = false;
+    for (const off of testAngles) {
+      const tx = Math.cos(baseAng + off);
+      const tz = Math.sin(baseAng + off);
+      const hitTest = arena.segmentHitsObstacle(
+        bot.x, bot.y + 0.65, bot.z,
+        bot.x + tx * feelerDist, bot.y + 0.65, bot.z + tz * feelerDist
+      );
+      if (!hitTest) {
+        moveDx = tx;
+        moveDz = tz;
+        if (blockedAhead) {
+          bot.avoidSign = off >= 0 ? 1 : -1;
+          bot.avoidTimer = 0.75;
+        }
+        foundClear = true;
+        break;
+      }
+    }
+    if (!foundClear && blockedAhead) {
+      moveDx = -moveDx;
+      moveDz = -moveDz;
+      bot.avoidTimer = 0.6;
+    }
+  }
 
   // 5. Shoot only when clear Line-of-Sight exists (never blindly into walls!)
   const hasLOS = targetEnemy && arena.hasLineOfSight(
@@ -1618,17 +1658,25 @@ function update(dt) {
 
     arena.resolveEntityCollision(p, 0.75);
 
-    // If a bot is blocked by a container/wall, steer around it and hop
+    // If a bot is blocked by a container/wall, smoothly steer around it (never jump in place!)
     if (!p.isHuman && Math.hypot(mx, mz) > 0.2) {
       const moved = Math.hypot(p.x - prevBotX, p.z - prevBotZ);
       if (moved < speed * dt * 0.28) {
-        p.flankSign = -p.flankSign;
-        p.strafeDir = -p.strafeDir;
-        p.botStateTimer = 0;
-        if (p.grounded && Math.random() < 0.35) {
-          p.vy = 9.0;
-          p.grounded = false;
+        p.stuckTimer += dt;
+        if (p.stuckTimer > 0.2) {
+          p.avoidSign = -(p.avoidSign || 1);
+          p.avoidTimer = 1.05;
+          p.flankSign = -p.flankSign;
+          p.strafeDir = -p.strafeDir;
+          p.botStateTimer = 0;
+          if (p.stuckTimer > 1.0) {
+            p.routeName = pickRandomRoute();
+            p.routeStep = Math.min(2, p.routeStep + 1);
+            p.stuckTimer = 0;
+          }
         }
+      } else {
+        p.stuckTimer = Math.max(0, p.stuckTimer - dt * 2);
       }
     }
 
@@ -1858,9 +1906,9 @@ function update(dt) {
   const rx = -Math.sin(activeYaw);
   const rz = Math.cos(activeYaw);
 
-  const camDist = 7.5 + swimCamBlend * 2.0;
+  const camDist = 6.0 + swimCamBlend * 2.0;
   const shoulderOffset = 1.25 * (1 - swimCamBlend * 0.35);
-  const camHeight = 4.75 + swimCamBlend * 0.65 - Math.sin(effPitch) * 1.6;
+  const camHeight = 3.25 + swimCamBlend * 0.65 - Math.sin(effPitch) * 1.6;
 
   let targetCamX = Math.max(-ARENA_HALF_X - 3.5, Math.min(ARENA_HALF_X + 3.5, camTarget.x - fx * camDist + rx * shoulderOffset));
   let targetCamZ = Math.max(-ARENA_HALF_Z - 3.5, Math.min(ARENA_HALF_Z + 3.5, camTarget.z - fz * camDist + rz * shoulderOffset));
@@ -2537,10 +2585,7 @@ window.addEventListener('keyup', (e) => keys.delete(e.code));
 // Menu & Match Buttons
 const btnRewardAd = document.getElementById('btn-reward-ad');
 ads.init().then(() => {
-  if (ads.isNative()) {
-    btnRewardAd.classList.remove('hidden');
-    ads.showMenuBanner();
-  }
+  ads.hideMenuBanner();
 });
 
 btnRewardAd.addEventListener('click', async () => {
@@ -2729,7 +2774,7 @@ function returnToMenu() {
   settingsCard.classList.add('hidden');
   endCard.classList.add('hidden');
   menuCard.classList.remove('hidden');
-  ads.showMenuBanner();
+  ads.hideMenuBanner();
 }
 
 // Settings UI Wiring

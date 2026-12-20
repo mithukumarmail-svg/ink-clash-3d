@@ -261,6 +261,16 @@ class SoundEngine {
       [392, 349, 311, 261].forEach((n, i) => this._tone(n, n * 0.95, 0.2, 'sawtooth', 0.11, i * 0.12));
     }
   }
+
+  portalCharge() {
+    this._tone(240, 620, 0.38, 'sine', 0.08);
+    this._noise(0.32, 1600, 0.035, 0.04);
+  }
+
+  portalWarp() {
+    this._tone(780, 320, 0.22, 'triangle', 0.11);
+    this._tone(520, 1040, 0.18, 'sine', 0.08, 0.05);
+  }
 }
 
 export const sound = new SoundEngine();

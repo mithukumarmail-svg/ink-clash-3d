@@ -228,8 +228,8 @@ function applyGraphicsQuality() {
 }
 applyGraphicsQuality();
 
-let matchTimer = 240;
-const MATCH_DURATION = 240;
+let matchTimer = 600;
+const MATCH_DURATION = 600;
 let currentWave = 1;
 let waveBannerTimer = 0;
 let players = [];
@@ -239,7 +239,7 @@ let splashParticles = [];
 let humanPlayer = null;
 let teamScore = { 1: 0, 2: 0 };
 let teamCaptures = { 1: 0, 2: 0 };
-const WIN_SCORE = 30;
+const WIN_CORES = 3;
 
 // Two Base-Fixed Cores (Pink at -52.5, Green at +52.5) with Tall Sky Light Beams!
 function createTeamCore(team, homeX) {
@@ -325,6 +325,8 @@ function showCoreBanner(text, dur = 2.0) {
   waveBannerTimer = dur;
 }
 let hitmarkerTimer = 0;
+let dmgVignetteTimer = 0;
+let dmgVignetteTeam = 2;
 let lockedEnemy = null;
 let lastTime = 0;
 let territorySyncTimer = 0;
@@ -501,6 +503,7 @@ function startMatch() {
     c.beacon.visible = false;
   }
   hitmarkerTimer = 0;
+  dmgVignetteTimer = 0;
   lockedEnemy = null;
   camYaw = 0;
   camPitch = -0.1;
@@ -859,10 +862,12 @@ function damageActor(victim, amount, attacker) {
   const scaledAmt = amount > 500 ? amount : amount * 0.62;
   victim.hp -= scaledAmt;
   victim.lastHurtTimer = 0;
-  victim.hitFlashTimer = 0.08;
+  victim.hitFlashTimer = 0.12;
   if (victim.isHuman) {
     camShake = Math.max(camShake, 0.16);
     vibrate(30);
+    dmgVignetteTimer = 0.36;
+    dmgVignetteTeam = attacker && attacker.team ? attacker.team : (victim.team === 1 ? 2 : 1);
     if (attacker && attacker.x !== undefined) showDamageDirection(attacker);
   }
   if (attacker && attacker.isHuman) {
@@ -937,9 +942,6 @@ function damageActor(victim, amount, attacker) {
       const streakTag = attacker.isHuman && streakCount >= 2 ? ` 🔥${streakCount}x` : '';
       addKillToast(`💥 ${who}${wTag} ➔ ${whom} (${pts})${streakTag}`, attacker.team, Boolean(attacker.isHuman || victim.isHuman));
       updateHUD();
-      if (teamScore[1] >= WIN_SCORE || teamScore[2] >= WIN_SCORE) {
-        endMatch();
-      }
     }
     if (victim.isHuman || (attacker && attacker.isHuman)) sound.splat();
   }
@@ -1260,7 +1262,7 @@ function updateTeamCores(dt) {
           2.4
         );
         updateHUD();
-        if (teamScore[1] >= WIN_SCORE || teamScore[2] >= WIN_SCORE) {
+        if (teamCaptures[1] >= WIN_CORES || teamCaptures[2] >= WIN_CORES) {
           endMatch();
           return;
         }
@@ -1303,6 +1305,9 @@ function update(dt) {
   if (hitmarkerTimer > 0) {
     hitmarkerTimer -= dt;
     if (hitmarkerTimer <= 0) hitmarkerEl.classList.add('hidden');
+  }
+  if (dmgVignetteTimer > 0) {
+    dmgVignetteTimer = Math.max(0, dmgVignetteTimer - dt);
   }
   if (muzzleFlashTimer > 0) {
     muzzleFlashTimer -= dt;
@@ -1348,7 +1353,7 @@ function update(dt) {
       p.hitFlashTimer -= dt;
       for (const m of p.flashMats) {
         m.emissive.setHex(p.hitFlashTimer > 0 ? 0xffffff : 0x000000);
-        m.emissiveIntensity = p.hitFlashTimer > 0 ? 0.65 : 0;
+        m.emissiveIntensity = p.hitFlashTimer > 0 ? 0.85 : 0;
       }
     }
 
@@ -1455,14 +1460,19 @@ function update(dt) {
           hurtSoundCooldown = 0.4;
           sound.hurt();
         }
-        if (Math.random() < 0.35) {
-          spawnSplash(p.x, 0.25, p.z, TEAM_COLORS[inkUnder].hex, 1);
-        }
+        dmgVignetteTimer = Math.max(dmgVignetteTimer, 0.22);
+        dmgVignetteTeam = inkUnder;
       }
       if (p.hp <= 0) damageActor(p, 999, { team: inkUnder, splats: 0, special: 0, isHuman: false });
     }
     if (p.isHuman) {
-      damageFlashEl.classList.toggle('hidden', !takingInkDamage);
+      if (dmgVignetteTimer > 0) {
+        damageFlashEl.classList.remove('hidden');
+        damageFlashEl.dataset.team = dmgVignetteTeam === 1 ? 'pink' : 'green';
+        damageFlashEl.style.opacity = Math.min(1, dmgVignetteTimer / 0.28).toFixed(2);
+      } else {
+        damageFlashEl.classList.add('hidden');
+      }
       lowHpSplatsEl.classList.toggle('hidden', p.hp >= p.maxHp * 0.42);
     }
 
@@ -1601,7 +1611,6 @@ function update(dt) {
             damageActor(p, pr.damage, pr.owner);
             pr.owner.special = Math.min(100, pr.owner.special + 10);
             arena.splatInk(p.x, p.z, pr.paintRadius * 0.9, pr.team);
-            spawnSplash(pr.x, pr.y, pr.z, TEAM_COLORS[pr.team].hex, 7);
             hit = true;
             break;
           }
@@ -1913,14 +1922,13 @@ function updateFastHUD() {
   if (hpEl) hpEl.textContent = `${hpPct}`;
   if (hpFillEl) {
     hpFillEl.style.width = `${hpPct}%`;
-    hpFillEl.style.background = hpPct > 50
-      ? 'linear-gradient(90deg, #22c55e, #4ade80)'
-      : hpPct > 25
-        ? 'linear-gradient(90deg, #f59e0b, #fbbf24)'
-        : 'linear-gradient(90deg, #dc2626, #f87171)';
   }
   const inkPct = Math.round(humanPlayer.ink);
-  hudInk.textContent = `💧 ${inkPct}%`;
+  hudInk.textContent = `${inkPct}%`;
+  const inkFillEl = document.getElementById('hud-ink-fill');
+  if (inkFillEl) inkFillEl.style.width = `${inkPct}%`;
+  const avatarEl = document.getElementById('hud-avatar');
+  if (avatarEl) avatarEl.textContent = selectedChar === 'croc' ? '🐊' : '🦆';
   crosshairInkFill.style.height = `${inkPct}%`;
   hudSplats.textContent = `💥 ${humanPlayer.splats}`;
   const sp = Math.round(humanPlayer.special);
@@ -1977,8 +1985,8 @@ function getCombinedTeamScores() {
 function updateHUD() {
   updateFastHUD();
   const sc = getCombinedTeamScores();
-  hudBluePct.textContent = `🩷 ${sc.p1Total} · ${sc.pinkPct}%`;
-  hudOrangePct.textContent = `${sc.greenPct}% · ${sc.p2Total} 💚`;
+  hudBluePct.textContent = `PINK ${sc.pinkPct}% · ${teamCaptures[1]}/${WIN_CORES}`;
+  hudOrangePct.textContent = `${teamCaptures[2]}/${WIN_CORES} · ${sc.greenPct}% GREEN`;
   const sum = sc.p1Total + sc.p2Total;
   const pinkShare = sum > 0 ? (sc.p1Total / sum) * 100 : 50;
   turfFillBlue.style.width = `${pinkShare}%`;
@@ -1990,7 +1998,9 @@ function endMatch() {
   mode = 'ended';
   sound.stopMusic();
   const sc = getCombinedTeamScores();
-  const pinkWon = sc.p1Total !== sc.p2Total ? sc.p1Total > sc.p2Total : sc.pinkPct >= sc.greenPct;
+  const pinkWon = teamCaptures[1] !== teamCaptures[2]
+    ? teamCaptures[1] > teamCaptures[2]
+    : (sc.p1Total !== sc.p2Total ? sc.p1Total > sc.p2Total : sc.pinkPct >= sc.greenPct);
   sound.win(pinkWon);
 
   document.getElementById('end-badge').textContent = pinkWon ? '🏆 VICTORY!' : '💥 DEFEAT';

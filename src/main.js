@@ -1727,7 +1727,7 @@ function update(dt) {
   const rx = -Math.sin(camYaw);
   const rz = Math.cos(camYaw);
 
-  const camDist = 4.6 + swimCamBlend * 1.6;
+  const camDist = 5.5 + swimCamBlend * 2.0;
   const shoulderOffset = 1.25 * (1 - swimCamBlend * 0.35);
   const camHeight = 2.75 + swimCamBlend * 0.65 - Math.sin(effPitch) * 1.6;
 
